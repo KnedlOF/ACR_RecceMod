@@ -147,6 +147,11 @@ namespace AcrRecce
             n.Path.AddRange(from.Path.Select(p => new PathPoint { X = p.X, Y = p.Y, Z = p.Z, S = p.S, Steer = p.Steer, D = p.D })); n.Shapes.AddRange(Editor.Copy(from.Shapes)); if (withNotes) n.Notes.AddRange(Editor.Copy(from.Notes)); n.Save(_dir); return n;
         }
 
+        /// <summary>Copies notes from a stage that shares its road. into is changed on disk, and in here when it is the open one. Returns how many came, and how many old ones made room.</summary>
+        public int Bring(Notebook from, Notebook into, out int gone)
+        {
+            Save(); if (Book != null && Book.File == into.File) into = Book; GiveRoad(from); GiveRoad(into); if (into.Notes.Count > 0) Backup(into); int n = Share.Put(from, into, out gone); if (n == 0) return 0; if (into == Book) { Touch(); Save(); } else { into.Save(_dir); Changed(); } return n;
+        }
         /// <summary>An empty notebook for a stage that was never driven, to be written by hand. stage: the game's own name for it, or any name.</summary>
         public Notebook ByHand(string stage, double metres)
         {
@@ -338,9 +343,9 @@ namespace AcrRecce
         }
 
         /// <summary>A copy of the notebook as it is on disk. The last twenty are kept.</summary>
-        public void Backup()
+        public void Backup(Notebook of = null)
         {
-            var nb = Book; if (nb == null || nb.File == null || !File.Exists(nb.File)) return;
+            var nb = of ?? Book; if (nb == null || nb.File == null || !File.Exists(nb.File)) return;
             try
             {
                 var d = Path.Combine(_dir, "backup"); Directory.CreateDirectory(d); var name = Path.GetFileNameWithoutExtension(nb.File);

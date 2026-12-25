@@ -52,6 +52,16 @@ Every stage can have as many sets of notes as you like: Notes 1, Notes 2, or nam
 
 If you change your mind in the middle of a drive, restart the stage: it opens the set you picked last.
 
+## Long stages and their shorter versions
+
+Many stages are a piece of a longer one: Sommet de Munster is the second half of Vallée de Munster Montée. Write the notes once and copy them to the others.
+
+- **...** on a set of notes (or **More** when it is open) > **Copy to another stage** lists every stage on the same road in the same direction. Each corner lands where it belongs, whatever the kilometres say there.
+- Pick **new notes**, or a set you already have. In a set only the shared part changes, so notes from two short stages can make up a long one. What was there goes to its deleted notes (**More > Get back deleted notes**).
+- **Get notes from another stage** does the same the other way: it fills the set you are in.
+
+A stage has to have been loaded once in the game before it is in the list. The same road the other way round is not offered, because every corner is different there. This works for stages from mods too.
+
 ## Write notes by hand, without driving
 
 - **A stage you have driven:** press **New notes** on its card, then **Write by hand**. Or open any set and press **Write by hand** at the top.

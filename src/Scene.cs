@@ -36,9 +36,17 @@ namespace AcrRecce
         }
         /// <summary>From the start line to the finish as the game measures it, 0 when not known. The game's menu can say something else.</summary>
         public static double Route(string stage) { var k = Look_(stage, 0); return k == null ? 0 : k.Route; }
-        /// <summary>The stage the game's menu calls so, or null when there is no file for it.</summary>
         /// <summary>The game's own name of a stage, or null.</summary>
         public static string FileOf(string stage) { var k = string.IsNullOrEmpty(stage) ? null : Look_(stage, 0); return k == null ? null : System.IO.Path.GetFileNameWithoutExtension(k.File); }
+        /// <summary>The file with the names of all stages: the game's own name|what its menu says|metres.</summary>
+        public static string Names;
+        /// <summary>The other stages in the same valley and direction: what the menu calls them, and their metres.</summary>
+        public static List<KeyValuePair<string, double>> Kin(string stage)
+        {
+            var r = new List<KeyValuePair<string, double>>(); if (string.IsNullOrEmpty(stage)) return r; var all = Names == null || !File.Exists(Names) ? new List<string[]>() : File.ReadAllLines(Names).Select(x => x.Split('|')).Where(x => x.Length == 3).ToList();
+            var me = all.FirstOrDefault(x => Engine.SamePlace(x[1], stage)); var fam = me == null ? null : Share.Family(me[0]); if (fam != null) foreach (var x in all) if (x != me && Share.Family(x[0]) == fam) r.Add(new KeyValuePair<string, double>(x[1], double.Parse(x[2], CultureInfo.InvariantCulture)));
+            if (me == null) foreach (var m in _made.Values) if (!all.Any(x => x[0] == m.Id) && !Engine.SamePlace(m.Known.Key, stage)) r.Add(new KeyValuePair<string, double>(m.Known.Key, m.Known.Menu)); return r; // stages from mods: only their roads can tell
+        }
         public static Scene For(string stage, double metres)
         {
             var k = Look_(stage, metres); if (k == null) return null; var had = _open.FirstOrDefault(q => q.Key == k.Key); if (had != null) return had;

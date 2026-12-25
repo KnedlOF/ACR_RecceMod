@@ -134,12 +134,12 @@ namespace AcrRecce
             Resize += (o, e) => { New.Left = Width - 146; foreach (var r in Rows) r.Width = Width - 16; };
         }
         public static string When(DateTime t) { var c = System.Globalization.CultureInfo.InvariantCulture; return t.Date == DateTime.Today ? "today " + t.ToString("HH:mm") : t.Date == DateTime.Today.AddDays(-1) ? "yesterday " + t.ToString("HH:mm") : t.ToString("d MMM yyyy", c); }
-        public static bool Whole(Notebook b) { return b.StageM > 0 && b.Reach >= b.StageM * 0.85; }
+        public static bool Whole(Notebook b) { return b.StageM > 0 && b.Reach >= b.StageM * 0.85 && !b.Late; }
         /// <summary>"24 notes, whole stage": how far a notebook has come.</summary>
         public static string About(Notebook b)
         {
             var ic = System.Globalization.CultureInfo.InvariantCulture; if (b.Notes.Count == 0) return "empty. Drive to write it, or write it by hand";
-            return b.Notes.Count + (b.Notes.Count == 1 ? " note" : " notes") + (b.StageM <= 0 ? "" : Whole(b) ? ", whole stage" : ", first " + (b.Reach / 1000).ToString("0.0", ic) + " of " + (b.StageM / 1000).ToString("0.0", ic) + " km");
+            return b.Notes.Count + (b.Notes.Count == 1 ? " note" : " notes") + (b.StageM <= 0 ? "" : Whole(b) ? ", whole stage" : b.Late ? ", from " + (b.Notes[0].S / 1000).ToString("0.0", ic) + " km on" : ", first " + (b.Reach / 1000).ToString("0.0", ic) + " of " + (b.StageM / 1000).ToString("0.0", ic) + " km");
         }
         protected override void OnPaint(PaintEventArgs a)
         {
@@ -281,7 +281,7 @@ namespace AcrRecce
         {
             var m = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new DarkMenu()) { RoundedEdges = false }, ShowImageMargin = false, Font = Look.F(10), BackColor = Color.FromArgb(40, 44, 51), ForeColor = Look.Text }; Action<string, Action> add = (t, a) => { var i = new ToolStripMenuItem(t) { ForeColor = Look.Text, Padding = new Padding(0, 4, 0, 4) }; i.Click += (o, e) => a(); m.Items.Add(i); };
             add("Write all the corners for me", FillIn); add("Show or hide the road view", () => { Set.RoadView = !Set.RoadView; RideOn(); }); add("See it as a paper notebook", ShowPages); add("Get back deleted notes...", GetBack); add("Rename these notes...", () => Rename(Engine.Book)); add("Left and right are the wrong way round", () => { if (Engine.Book != null) { Engine.SetHand(Engine.Book.Hand == 0 ? -1 : -Engine.Book.Hand, true); Engine.Save(); } }); add("Use in ACR Launcher...", () => Send(Engine.Book)); m.Items.Add(new ToolStripSeparator());
-            add("Make a copy of these notes", () => Another(Engine.Book, true)); add("New empty notes for this stage", () => Another(Engine.Book, false)); add("Delete these notes...", () => DeleteBook(Engine.Book)); return m;
+            add("Make a copy of these notes", () => Another(Engine.Book, true)); add("New empty notes for this stage", () => Another(Engine.Book, false)); add("Copy to another stage...", () => Bring(Engine.Book, true)); add("Get notes from another stage...", () => Bring(Engine.Book, false)); add("Delete these notes...", () => DeleteBook(Engine.Book)); return m;
         }
         Pill _play; bool _inGame = true;
         void InGame() { try { var g = GameLink.FindGame(); _inGame = g == null || GameLink.InGame(g); } catch (IOException) { } _play.Text = _inGame ? "Start game" : "Install and start"; _play.Invalidate(); }
@@ -479,14 +479,14 @@ namespace AcrRecce
             {
                 _drove = Engine.Book; _over_n = 0;
                 // a stage written to the end gets its second pass; one half done goes on being written
-                if (!_manual && _drove != null) { bool done = _drove.Notes.Count > 0 && _link.LengthM > 0 && _drove.Reach >= _link.LengthM * 0.85; var want = done ? Mode.Check : Mode.Recce; if (Engine.Mode != want) Go(want); }
+                if (!_manual && _drove != null) { bool done = _drove.Notes.Count > 0 && _link.LengthM > 0 && _drove.Reach >= _link.LengthM * 0.85 && !_drove.Late; var want = done ? Mode.Check : Mode.Recce; if (Engine.Mode != want) Go(want); }
             }
             bool over = Set.SpeedLimit > 0 && Engine.Mode != Mode.Rally && s.SpeedKmh > Set.SpeedLimit;
             if (!over) { _fastSince = -1; _fast = false; } else if (_fastSince < 0) _fastSince = now; else if (!_fast && now - _fastSince > 1) { _fast = true; _over_n++; }
             if (now - _paint >= 0.05 && _frame % 2 == 0) _link.Show(Page(s, now, over));
         }
 
-        bool LearnStages() { try { return Scene.Learn(Path.Combine(_home, "link", "learned"), Path.Combine(_app, "game", "names.txt")); } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; } }
+        bool LearnStages() { Scene.Names = Path.Combine(_app, "game", "names.txt"); try { return Scene.Learn(Path.Combine(_home, "link", "learned"), Path.Combine(_app, "game", "names.txt")); } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; } }
         /// <summary>The mod wrote down a stage the app had no road for. Notes written by hand get their map, and the co-driver can be given the ones picked for him.</summary>
         void NewStages()
         {
@@ -655,10 +655,52 @@ namespace AcrRecce
             if (b == null || _sim != null) return; Engine.Save(); var n = Engine.Another(b, copy); if (_start.Visible) FillStages(); else { Read(); if (copy && !_linked) OpenStage(n.File); }
             Flash(copy ? n.Title + " is a copy of " + b.Title + ". You drive with the copy now" : n.Title + (_linked ? " is ready. Restart the stage to write it" : " is ready. Drive the stage to write it, or press Write by hand"));
         }
+        // ---------------------------------------------------------------- stages over the same road
+        /// <summary>One way to copy: from a set, into a set, or into new notes for a stage (Into null).</summary>
+        class Way { public Notebook From, Into; public List<Notebook> Stage; public string Key, Name; public double A, B; public int Count { get { return Notes.Count; } } public List<Note> Notes { set { _n = value; if (value.Count > 0) { A = value[0].S; B = value[value.Count - 1].End; } } get { return _n; } } List<Note> _n; public double M; }
+        /// <summary>Where these notes can go, or where notes for this stage can come from. unknown: stages of this valley whose road isn't known yet.</summary>
+        List<Way> Ways(Notebook me, bool to, out List<string> unknown)
+        {
+            unknown = new List<string>(); var r = new List<Way>(); Read(); var b = Fetch(me.File); AcrRecce.Engine.GiveRoad(b); if (to && b.Notes.Count == 0) return r; Func<Notebook, List<PathPoint>, List<Note>> carry = (n, road) => { var st = Share.Same(n.Path, road); return st == null ? new List<Note>() : Share.Carry(n, road, st); };
+            foreach (var g in _stages.Where(g => !g.Any(q => q.File == b.File)))
+            {
+                foreach (var q in g) AcrRecce.Engine.GiveRoad(q); if (to)
+                {
+                    var road = g.OrderByDescending(q => q.Length).First(); var n = carry(b, road.Path); if (n.Count == 0) continue; double m = road.StageM > 0 ? road.StageM : road.Length;
+                    r.Add(new Way { From = b, Stage = g, Name = road.Name, M = m, Notes = n }); foreach (var q in g.Where(q => q.Notes.Count > 0 && (n = carry(b, q.Path)).Count > 0)) r.Add(new Way { From = b, Into = q, Stage = g, Name = q.Name, M = m, Notes = n });
+                }
+                else foreach (var q in g.Where(q => q.Notes.Count > 0)) { var n = carry(q, b.Path); if (n.Count > 0) r.Add(new Way { From = q, Into = b, Name = q.Name, M = b.StageM > 0 ? b.StageM : b.Length, Notes = n }); }
+            }
+            if (to) foreach (var k in Scene.Kin(b.Stage).Where(k => AcrRecce.Engine.InMenu(_stages, k.Key, k.Value) == null))
+                {
+                    var sc = Scene.For(k.Key, k.Value); if (sc == null) { unknown.Add(Plain(k.Key)); continue; } var n = carry(b, sc.Path); if (n.Count > 0) r.Add(new Way { From = b, Key = k.Key, Name = Plain(k.Key), M = k.Value, Notes = n });
+                }
+            return r.OrderByDescending(w => w.Count).ThenBy(w => w.Name).ToList(); // new notes come before the sets of the same stage
+        }
+        Form WaysForm(Notebook b, bool to, List<Way> ways, List<string> unknown, out ListBox list)
+        {
+            var ic = System.Globalization.CultureInfo.InvariantCulture; Func<double, string> km = m => (m / 1000).ToString("0.0", ic); Func<int, string> notes = n => n + (n == 1 ? " note" : " notes"); var d = new Form { Text = to ? "Copy to another stage" : "Get notes from another stage", ClientSize = new Size(620, 440), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, BackColor = Look.Back, ForeColor = Look.Text, Font = Font };
+            d.Controls.Add(new Label { Text = to ? "Where should they go?" : "Which notes?", Left = 14, Top = 12, AutoSize = true, Font = Look.F(13, true) }); d.Controls.Add(new Label { Text = to ? b.Name + ", " + b.Title + ". These stages use the same road in the same direction:" : "For " + b.Name + ", " + b.Title + ". These use the same road in the same direction:", Left = 15, Top = 42, Width = 590, Height = 20, ForeColor = Look.Dim, UseMnemonic = false, AutoEllipsis = true });
+            var l = list = new ListBox { Left = 16, Top = 70, Width = 588, Height = 210, Font = Look.F(11), BackColor = Look.Panel, ForeColor = Look.Text, BorderStyle = BorderStyle.None, IntegralHeight = false }; foreach (var w in ways) l.Items.Add(to ? w.Name + ",  " + (w.Into == null ? "new notes" : "into " + w.Into.Title + " (" + notes(w.Into.Notes.Count) + ")") : w.Name + ",  " + w.From.Title + "  (" + notes(w.Count) + ")"); d.Controls.Add(l);
+            var what = new Label { Left = 15, Top = 290, Width = 590, Height = 62, UseMnemonic = false }; d.Controls.Add(what); if (unknown.Count > 0) d.Controls.Add(new Label { Text = "Not in the list until you load them once in the game: " + string.Join(", ", unknown), Left = 15, Top = 354, Width = 590, Height = 36, ForeColor = Look.Dim, UseMnemonic = false });
+            l.SelectedIndexChanged += (o, e) => { if (l.SelectedIndex < 0) return; var w = ways[l.SelectedIndex]; what.Text = notes(w.Count) + (w.Count == 1 ? " goes" : " go") + " to kilometre " + km(w.A) + (km(w.A) == km(w.B) ? "" : " to " + km(w.B)) + ". The stage is " + km(w.M) + " km." + (w.Into != null && w.Into.Notes.Count > 0 ? "\nWhat " + w.Into.Title + " has on that part goes to its deleted notes. The rest of it stays." : "") + "\n" + (to ? "These notes stay as they are." : "The other stage keeps its notes."); }; if (ways.Count > 0) l.SelectedIndex = 0;
+            var ok = new Pill("Copy", 130, 38, null) { On = true, DialogResult = DialogResult.OK, Left = 474, Top = 392 }; var no = new Pill("Cancel", 100, 38, null) { DialogResult = DialogResult.Cancel, Left = 366, Top = 392 }; d.Controls.Add(ok); d.Controls.Add(no); d.AcceptButton = ok; d.CancelButton = no; l.DoubleClick += (o, e) => { if (l.SelectedIndex >= 0) d.DialogResult = DialogResult.OK; }; return d;
+        }
+        void Bring(Notebook me, bool to)
+        {
+            if (me == null || _sim != null) return; if (_linked) { Tell("You are driving a stage right now. Leave it first."); return; } if (to && me.Notes.Count == 0) { Tell("There are no notes in here to copy yet."); return; }
+            List<string> unknown; var ways = Ways(me, to, out unknown); if (ways.Count == 0) { Tell((to ? "None of the stages known so far uses the road these notes are on, in the same direction." : "You have no notes for another stage on this road in the same direction.") + (unknown.Count == 0 ? "" : "\n\nLoad one of these once in the game, then try again: " + string.Join(", ", unknown))); return; }
+            Way w; ListBox l; using (var d = WaysForm(Fetch(me.File), to, ways, unknown, out l)) { if (d.ShowDialog(this) != DialogResult.OK || l.SelectedIndex < 0) return; w = ways[l.SelectedIndex]; } Copy(w);
+        }
+        void Copy(Way w)
+        {
+            var into = w.Into != null ? Fetch(w.Into.File) : w.Stage != null ? Engine.Another(AcrRecce.Engine.Current(w.Stage), false) : Engine.ByHand(w.Key, w.M); if (Engine.Book != null && Engine.Book.File == into.File) _ed.Keep("Copy notes from another stage");
+            int gone, n = Engine.Bring(Fetch(w.From.File), into, out gone); _menuNew = true; Read(); OpenStage(into.File); Flash(n + (n == 1 ? " note" : " notes") + " copied to " + Engine.Book.Name + ", " + Fetch(into.File).Title + (gone == 0 ? "" : ". " + gone + " old " + (gone == 1 ? "one is" : "ones are") + " in More > Get back deleted notes"));
+        }
         void SetMenu(Notebook b, Control at)
         {
             var m = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new DarkMenu()) { RoundedEdges = false }, ShowImageMargin = false, Font = Look.F(10), BackColor = Color.FromArgb(40, 44, 51) }; Action<string, Action> add = (t, a) => { var i = new ToolStripMenuItem(t) { ForeColor = Look.Text, Padding = new Padding(0, 4, 0, 4) }; i.Click += (o, e) => BeginInvoke(a); m.Items.Add(i); };
-            add("Drive with these", () => Use(b)); add("Rename...", () => Rename(b)); add("Make a copy", () => Another(b, true)); add("Use in ACR Launcher...", () => Send(b)); m.Items.Add(new ToolStripSeparator()); add("Delete...", () => DeleteBook(b)); m.Show(at, new Point(at.Width - m.PreferredSize.Width, at.Height + 4));
+            add("Drive with these", () => Use(b)); add("Rename...", () => Rename(b)); add("Make a copy", () => Another(b, true)); add("Copy to another stage...", () => Bring(b, true)); add("Get notes from another stage...", () => Bring(b, false)); add("Use in ACR Launcher...", () => Send(b)); m.Items.Add(new ToolStripSeparator()); add("Delete...", () => DeleteBook(b)); m.Show(at, new Point(at.Width - m.PreferredSize.Width, at.Height + 4));
         }
         bool Busy(string file) { if (!_linked) return false; if (Engine.Book != null && Engine.Book.File == file) return false; Tell("You are driving a stage right now. Leave it first, then open another one."); return true; }
         void OpenStage(string file)

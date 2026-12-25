@@ -133,6 +133,8 @@ namespace AcrRecce
         public double Driven = -1;   // begun on a road that was known already: how far you have written. -1: as far as the road goes
         /// <summary>How far these notes were written.</summary>
         [ScriptIgnore] public double Reach { get { return Driven < 0 ? Length : Math.Max(Driven, Notes.Count == 0 ? 0 : Notes.Max(n => n.End)); } }
+        /// <summary>The first part has no notes yet: they were copied from a stage that begins further on.</summary>
+        [ScriptIgnore] public bool Late { get { return Notes.Count > 0 && Notes.Min(n => n.S) > Math.Max(1000, StageM * 0.15); } }
         public bool NoRoad;          // written by hand for a stage that was never driven: only kilometres, the road comes with the first drive
         /// <summary>The last place a note can stand.</summary>
         [ScriptIgnore] public double Room { get { return Math.Max(Length, StageM); } }
@@ -179,7 +181,9 @@ namespace AcrRecce
         {
             var tmp = f + ".tmp";
             File.WriteAllText(tmp, S().Serialize(o), new UTF8Encoding(false));
-            if (File.Exists(f)) File.Replace(tmp, f, null); else File.Move(tmp, f);
+            for (int i = 0; ; i++) // a virus scanner or a backup can hold the file for a moment
+                try { if (File.Exists(f)) File.Replace(tmp, f, null); else File.Move(tmp, f); return; }
+                catch (Exception e) { if (i >= 12 || !(e is IOException || e is UnauthorizedAccessException)) throw; System.Threading.Thread.Sleep(50); }
         }
     }
 
