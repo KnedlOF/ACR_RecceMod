@@ -1,0 +1,60 @@
+Alsace - Col du petit Ballon @ 47°58'47.49"N 7° 6'7.09"E|5600
+Alsace - Forêt de Munster @ 47°59'27.21"N 7° 7'44.51"E|6800
+Alsace - Forêt de Saverne @ 48°40'14.80"N 7°18'16.11"E|9100
+Alsace - La traversée de La Mossig @ 48°37'43.00"N 7°18'22.24"E|4600
+Alsace - Luttenbach près Munster @ 48° 1'49.84"N 7° 7'18.73"E|7000
+Alsace - Obersteigen @ 48°38'47.11"N 7°18'42.43"E|4600
+Alsace - Sommet de Munster  @ 48° 0'24.51"N 7° 8'0.68"E|5300
+Alsace - Steigenbach @ 48°37'43.00"N 7°18'22.24"E|8900
+Alsace - Vallée de Munster Descente @ 47°58'47.49"N 7° 6'7.09"E|10300
+Alsace - Vallée de Munster Montée @ 48° 1'49.84"N 7° 7'18.73"E|10300
+Greece - Aghii Theodori - Loutraki @ 38° 1'8.68"N 23° 5'19.53"E|10200
+Greece - Aghii Theodori @ 37°59'14.10"N 23° 4'0.12"E|5800
+Greece - Aghii Theodori Reverse @ 38° 1'8.68"N 23° 5'19.53"E|5700
+Greece - Elatia - Zeli @ 38°37'41.38"N 22°47'34.50"E|11600
+Greece - Elatia @ 38°37'41.38"N 22°47'34.50"E|4900
+Greece - Elatia Reverse @ 38°38'35.40"N 22°49'48.05"E|6200
+Greece - Loutraki - Aghii Theodori @ 37°58'30.76"N 23° 2'7.17"E|10200
+Greece - New Loutraki @ 37°58'30.76"N 23° 2'7.17"E|4900
+Greece - New Loutraki Reverse @ 37°59'29.11"N 23° 4'7.34"E|4900
+Greece - Zeli - Elatia @ 38°39'51.52"N 22°52'14.56"E|11700
+Greece - Zeli @ 38°38'36.16"N 22°49'45.78"E|5500
+Greece - Zeli Reverse @ 38°39'51.52"N 22°52'14.56"E|5500
+Livigno Circuit - Main Circuit @ 46°29'25.33"N 10° 6'46.53"E|900
+Livigno Circuit - Main Circuit Reverse @ 46°29'25.33"N 10° 6'46.53"E|900
+Monte Carlo - La Bollène-Vésubie - Peïra Cava @ 43°59'28.26"N 7°19'56.35"E|18200
+Monte Carlo - La Bollène-Vésubie - Turini @ 43°59'28.26"N 7°19'56.35"E|11800
+Monte Carlo - Mézien - Sisteron @ 44°13'17.31"N 5°59'28.22"E|7200
+Monte Carlo - Mézien - St. Geniez @ 44°13'31.47"N 5°59'42.15"E|5200
+Monte Carlo - Peïra Cava - La Bollène-Vésubie @ 43°56'22.05"N 7°21'55.94"E|18200
+Monte Carlo - Peïra Cava - Turini @ 43°56'22.05"N 7°21'55.94"E|6300
+Monte Carlo - Pra d'Alart @ 43°58'36.54"N 7°22'10.55"E|5200
+Monte Carlo - Sisteron - Mézien @ 44°12'27.99"N 5°56'51.90"E|7200
+Monte Carlo - Sisteron - St. Geniez @ 44°12'27.99"N 5°56'51.90"E|13100
+Monte Carlo - Sommet de Turini @ 43°58'14.83"N 7°22'39.64"E|5300
+Monte Carlo - St. Geniez - Mézien @ 44°14'33.63"N 6° 2'41.07"E|5200
+Monte Carlo - St. Geniez - Sisteron @ 44°14'33.63"N 6° 2'41.07"E|13100
+Monte Carlo - Turini - La Bollène-Vésubie @ 43°58'38.12"N 7°23'30.12"E|11800
+Monte Carlo - Turini - Peïra Cava @ 43°56'30.89"N 7°21'59.89"E|6300
+Sweden - Gravendal @ 60° 2'38.25"N 14°30'14.71"E|12200
+Sweden - Gravendal East @ 60° 2'38.25"N 14°30'14.71"E|6600
+Sweden - Gravendal West @ 60° 2'37.31"N 14°26'18.58"E|7200
+Sweden - Ransbysätter @ 60° 4'13.98"N 13°18'36.34"E|18800
+Sweden - Ransbysätter East @ 60° 0'36.39"N 13°16'55.37"E|12100
+Sweden - Ransbysätter South @ 60° 2'0.71"N 13°16'3.54"E|10600
+Sweden - Ransbysätter West @ 60° 4'13.98"N 13°18'36.34"E|12100
+Sweden - Vargåsvägen @ 60° 3'27.32"N 13°25'48.20"E|18800
+Sweden - Vargåsvägen East @ 60° 3'27.32"N 13°25'48.20"E|12200
+Sweden - Vargåsvägen South @ 60° 2'42.66"N 13°20'0.93"E|10600
+Sweden - Vargåsvägen West @ 60° 2'26.14"N 13°19'2.33"E|11900
+Sweden - Yxtjärnshöjden @ 60° 2'17.19"N 14°19'11.45"E|12200
+Sweden - Yxtjärnshöjden East @ 60° 2'34.43"N 14°24'42.04"E|6700
+Sweden - Yxtjärnshöjden West @ 60° 2'17.19"N 14°19'11.45"E|7200
+Wales - Afon Bidno - Severn @ 52°27'12.45"N 3°41'27.26"W|4800
+Wales - Afon Biga - Banc Gwyn @ 52°29'28.66"N 3°41'2.92"W|5400
+Wales - Afon Biga - Cwmbiga @ 52°29'28.66"N 3°41'2.92"W|11000
+Wales - Banc Gwyn - Afon Biga @ 52°28'54.10"N 3°41'58.44"W|5400
+Wales - Cwmbiga - Afon Biga @ 52°29'15.00"N 3°42'48.99"W|11300
+Wales - Cwmbiga - Fedw Fain @ 52°29'15.00"N 3°42'48.99"W|6100
+Wales - Fedw Fain - Cwmbiga @ 52°28'56.92"N 3°42'0.07"W|6100
+Wales - Severn - Afon Bidno @ 52°28'2.40"N 3°42'54.43"W|4800

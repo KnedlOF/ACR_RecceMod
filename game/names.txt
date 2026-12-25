@@ -1,0 +1,58 @@
+AlsaceS2MunsterShort2Reverse|Alsace - Col du petit Ballon @ 47°58'47.49"N 7° 6'7.09"E|5600
+AlsaceS2MunsterShort1Reverse|Alsace - Forêt de Munster @ 47°59'27.21"N 7° 7'44.51"E|6800
+AlsaceS4SaverneFullForward|Alsace - Forêt de Saverne @ 48°40'14.80"N 7°18'16.11"E|9100
+AlsaceS4SaverneShort1Reverse|Alsace - La traversée de La Mossig @ 48°37'43.00"N 7°18'22.24"E|4600
+AlsaceS2MunsterShort1Forward|Alsace - Luttenbach près Munster @ 48° 1'49.84"N 7° 7'18.73"E|7000
+AlsaceS4SaverneShort1Forward|Alsace - Obersteigen @ 48°38'47.11"N 7°18'42.43"E|4600
+AlsaceS2MunsterShort2Forward|Alsace - Sommet de Munster  @ 48° 0'24.51"N 7° 8'0.68"E|5300
+AlsaceS4SaverneFullReverse|Alsace - Steigenbach @ 48°37'43.00"N 7°18'22.24"E|8900
+AlsaceS2MunsterFullReverse|Alsace - Vallée de Munster Descente @ 47°58'47.49"N 7° 6'7.09"E|10300
+AlsaceS2MunsterFullForward|Alsace - Vallée de Munster Montée @ 48° 1'49.84"N 7° 7'18.73"E|10300
+GreeceS4LoutrakiFullReverse|Greece - Aghii Theodori - Loutraki @ 38° 1'8.68"N 23° 5'19.53"E|10200
+GreeceS4LoutrakiCut2Forward|Greece - Aghii Theodori @ 37°59'14.10"N 23° 4'0.12"E|5800
+GreeceS4LoutrakiCut2Reverse|Greece - Aghii Theodori Reverse @ 38° 1'8.68"N 23° 5'19.53"E|5700
+GreeceS3ElatiaFullForward|Greece - Elatia - Zeli @ 38°37'41.38"N 22°47'34.50"E|11600
+GreeceS3ElatiaCut1Forward|Greece - Elatia @ 38°37'41.38"N 22°47'34.50"E|4900
+GreeceS3ElatiaCut1Reverse|Greece - Elatia Reverse @ 38°38'35.40"N 22°49'48.05"E|6200
+GreeceS4LoutrakiFullForward|Greece - Loutraki - Aghii Theodori @ 37°58'30.76"N 23° 2'7.17"E|10200
+GreeceS4LoutrakiCut1Forward|Greece - New Loutraki @ 37°58'30.76"N 23° 2'7.17"E|4900
+GreeceS4LoutrakiCut1Reverse|Greece - New Loutraki Reverse @ 37°59'29.11"N 23° 4'7.34"E|4900
+GreeceS3ElatiaFullReverse|Greece - Zeli - Elatia @ 38°39'51.52"N 22°52'14.56"E|11700
+GreeceS3ElatiaCut2Forward|Greece - Zeli @ 38°38'36.16"N 22°49'45.78"E|5500
+GreeceS3ElatiaCut2Reverse|Greece - Zeli Reverse @ 38°39'51.52"N 22°52'14.56"E|5500
+MonteCarloS1BolleneFullForward|Monte Carlo - La Bollène-Vésubie - Peïra Cava @ 43°59'28.26"N 7°19'56.35"E|18200
+MonteCarloS1BolleneCut1Forward|Monte Carlo - La Bollène-Vésubie - Turini @ 43°59'28.26"N 7°19'56.35"E|11800
+MonteCarloS2SisteronCut1Reverse|Monte Carlo - Mézien - Sisteron @ 44°13'17.31"N 5°59'28.22"E|7200
+MonteCarloS2SisteronCut2Forward|Monte Carlo - Mézien - St. Geniez @ 44°13'31.47"N 5°59'42.15"E|5200
+MonteCarloS1BolleneFullReverse|Monte Carlo - Peïra Cava - La Bollène-Vésubie @ 43°56'22.05"N 7°21'55.94"E|18200
+MonteCarloS1BolleneCut2Reverse|Monte Carlo - Peïra Cava - Turini @ 43°56'22.05"N 7°21'55.94"E|6300
+MonteCarloS1BolleneCut3Forward|Monte Carlo - Pra d'Alart @ 43°58'36.54"N 7°22'10.55"E|5200
+MonteCarloS2SisteronCut1Forward|Monte Carlo - Sisteron - Mézien @ 44°12'27.99"N 5°56'51.90"E|7200
+MonteCarloS2SisteronFullForward|Monte Carlo - Sisteron - St. Geniez @ 44°12'27.99"N 5°56'51.90"E|13100
+MonteCarloS1BolleneCut3Reverse|Monte Carlo - Sommet de Turini @ 43°58'14.83"N 7°22'39.64"E|5300
+MonteCarloS2SisteronCut2Reverse|Monte Carlo - St. Geniez - Mézien @ 44°14'33.63"N 6° 2'41.07"E|5200
+MonteCarloS2SisteronFullReverse|Monte Carlo - St. Geniez - Sisteron @ 44°14'33.63"N 6° 2'41.07"E|13100
+MonteCarloS1BolleneCut1Reverse|Monte Carlo - Turini - La Bollène-Vésubie @ 43°58'38.12"N 7°23'30.12"E|11800
+MonteCarloS1BolleneCut2Forward|Monte Carlo - Turini - Peïra Cava @ 43°56'30.89"N 7°21'59.89"E|6300
+SwedenS3FredriksbergFullReverse|Sweden - Gravendal @ 60° 2'38.25"N 14°30'14.71"E|12200
+SwedenS3FredriksbergCut2Reverse|Sweden - Gravendal East @ 60° 2'38.25"N 14°30'14.71"E|6600
+SwedenS3FredriksbergCu1Reverse|Sweden - Gravendal West @ 60° 2'37.31"N 14°26'18.58"E|7200
+SwedenS1VargasenFullReverse|Sweden - Ransbysätter @ 60° 4'13.98"N 13°18'36.34"E|18800
+SwedenS1VargasenCut1Reverse|Sweden - Ransbysätter East @ 60° 0'36.39"N 13°16'55.37"E|12100
+SwedenS1VargasenCut3Reverse|Sweden - Ransbysätter South @ 60° 2'0.71"N 13°16'3.54"E|10600
+SwedenS1VargasenCut2Reverse|Sweden - Ransbysätter West @ 60° 4'13.98"N 13°18'36.34"E|12100
+SwedenS1VargasenFullForward|Sweden - Vargåsvägen @ 60° 3'27.32"N 13°25'48.20"E|18800
+SwedenS1VargasenCut1Forward|Sweden - Vargåsvägen East @ 60° 3'27.32"N 13°25'48.20"E|12200
+SwedenS1VargasenCut3Forward|Sweden - Vargåsvägen South @ 60° 2'42.66"N 13°20'0.93"E|10600
+SwedenS1VargasenCut2Forward|Sweden - Vargåsvägen West @ 60° 2'26.14"N 13°19'2.33"E|11900
+SwedenS3FredriksbergFullForward|Sweden - Yxtjärnshöjden @ 60° 2'17.19"N 14°19'11.45"E|12200
+SwedenS3FredriksbergCut2Forward|Sweden - Yxtjärnshöjden East @ 60° 2'34.43"N 14°24'42.04"E|6700
+SwedenS3FredriksbergCut1Forward|Sweden - Yxtjärnshöjden West @ 60° 2'17.19"N 14°19'11.45"E|7200
+WelesS4HafrenSouthFullForward|Wales - Afon Bidno - Severn @ 52°27'12.45"N 3°41'27.26"W|4800
+WelesS3HafrenNorthCut2Reverse|Wales - Afon Biga - Banc Gwyn @ 52°29'28.66"N 3°41'2.92"W|5400
+WelesS3HafrenNorthFullReverse|Wales - Afon Biga - Cwmbiga @ 52°29'28.66"N 3°41'2.92"W|11000
+WelesS3HafrenNorthCut2Forward|Wales - Banc Gwyn - Afon Biga @ 52°28'54.10"N 3°41'58.44"W|5400
+WelesS3HafrenNorthFullForward|Wales - Cwmbiga - Afon Biga @ 52°29'15.00"N 3°42'48.99"W|11300
+WelesS3HafrenNorthCut1Forward|Wales - Cwmbiga - Fedw Fain @ 52°29'15.00"N 3°42'48.99"W|6100
+WelesS3HafrenNorthCut1Reverse|Wales - Fedw Fain - Cwmbiga @ 52°28'56.92"N 3°42'0.07"W|6100
+WelesS4HafrenSouthFullReverse|Wales - Severn - Afon Bidno @ 52°28'2.40"N 3°42'54.43"W|4800

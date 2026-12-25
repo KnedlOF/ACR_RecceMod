@@ -1,0 +1,24 @@
+# Builds the app and publishes the zip when a version tag like v1.0.0 is pushed.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the zip
+        shell: cmd
+        run: call package.bat public
+      - name: Check the learned stage data
+        shell: cmd
+        run: call test.bat learn
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ACR_Recce.zip --title "ACR Recce ${GITHUB_REF_NAME#v}" --notes-file "docs/${GITHUB_REF_NAME}.md"

@@ -1,0 +1,11 @@
+# your own notes and settings
+/notebooks/
+/settings.json
+/link/
+error.log
+# made by build.bat, test.bat and package.bat
+/build/
+*.exe
+*.zip
+# made from the game's own files, not ours to share
+/game/stages/
