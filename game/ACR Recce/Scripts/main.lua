@@ -62,31 +62,49 @@ local function crop(b, from) -- the pictures are twice as wide as these tiles: s
     local im = b.ButtonImage; local uv = im.Brush.UVRegion; uv.Min.X = from or 0; uv.Min.Y = 0; uv.Max.X = from and from + 0.5 or 1; uv.Max.Y = 1; uv.bIsValid = 1; im:SetBrush(im.Brush)
 end
 
--- a tile of ours on the third row, sharing it with the one that was there
-local function add_tile(l, name, picture, from, from_old)
-    local fp_border = l.UIMenuLayoutBorder3; local fp_box = fp_border:GetParent(); local overlay = fp_box:GetParent(); local fp = fp_border:GetChildAt(0)
-    for i = 6, overlay:GetChildrenCount() - 1 do local good, n = pcall(function() return overlay:GetChildAt(i):GetChildAt(0).ButtonName:ToString() end); if good and n == name then return end end -- has it already
-    local b = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(l, fp:GetClass(), nil) -- owned by this page, like its own tiles
-    if not ok(b) then return end
-    local box = StaticConstructObject(StaticFindObject("/Script/UMG.SizeBox"), l.WidgetTree); box:SetWidthOverride(264); box:SetHeightOverride(175); box:SetContent(b)
-    local s = overlay:AddChildToOverlay(box); s:SetHorizontalAlignment(3); s:SetVerticalAlignment(1); s:SetPadding({ Left = 0, Top = 549, Right = 9, Bottom = 0 })
-    fp_box:SetWidthOverride(264); fp_box.Slot:SetHorizontalAlignment(1); fp_box.Slot:SetPadding({ Left = 9, Top = 549, Right = 0, Bottom = 0 })
-    b:SetButtonName(FName(name)); b:SetButtonText(FText(name))
-    -- one of the game's own pictures. Not with SetButtonImageFromTexture: it wants a file reference and crashes on a picture
-    local pic = StaticFindObject("/Game/Data/UITextures/MenuImages/" .. picture); if ok(pic) then b.ButtonImage:SetBrushFromTexture(pic, false) end
-    try("pictures", function() crop(b, from); crop(fp, from_old) end)
+-- the game's third tile makes room for ours. Again if the game puts another one there
+local function share(l, b, fp, from_old)
+    local fp_box = l.UIMenuLayoutBorder3:GetParent(); fp_box:SetWidthOverride(264); fp_box.Slot:SetHorizontalAlignment(1); fp_box.Slot:SetPadding({ Left = 9, Top = 549, Right = 0, Bottom = 0 })
+    try("pictures", function() crop(fp, from_old) end)
     local rally, ta = l.UIMenuLayoutBorder1:GetChildAt(0), l.UIMenuLayoutBorder2:GetChildAt(0)
     try("navigation", function() fp:SetNavigationRuleExplicit(1, b); b:SetNavigationRuleExplicit(0, fp); b:SetNavigationRuleExplicit(2, ta) end) -- 0 left, 1 right, 2 up
-    for _, x in ipairs({ rally, ta, fp, b }) do tiles[#tiles + 1] = x end
+    for i = #tiles, 1, -1 do if not ok(tiles[i]) or tiles[i]:GetAddress() == b:GetAddress() then table.remove(tiles, i) end end
+    for _, x in ipairs({ rally, ta, fp, b }) do tiles[#tiles + 1] = x end; tiles.with = tiles.with or {}; tiles.with[b:GetAddress()] = fp:GetAddress()
+end
+
+-- a tile of ours on the third row, sharing it with the one that was there
+local function add_tile(l, name, picture, from, from_old)
+    local fp_border = l.UIMenuLayoutBorder3; local overlay = fp_border:GetParent():GetParent(); local fp = fp_border:GetChildAt(0); if not ok(overlay) or not ok(fp) then return end; local mine
+    for i = overlay:GetChildrenCount() - 1, 0, -1 do
+        local good, box, b, n = pcall(function() local box = overlay:GetChildAt(i); local b = box:IsA("/Script/UMG.SizeBox") and box:GetChildAt(0); if b and ok(b) and b:IsA("/Script/dmui.UIBaseButton") then return box, b, b.ButtonName:ToString() end end)
+        if good and n == name then mine = b; if box:GetVisibility() == 1 or box:GetVisibility() == 2 then box:SetVisibility(0) end elseif good and (n == "Recce" or n == "Pacenotes") then box:RemoveFromParent() end -- the page was used for the other menu before
+    end
+    if mine then if not tiles.with or tiles.with[mine:GetAddress()] ~= fp:GetAddress() then share(l, mine, fp, from_old) end; return end -- has it already
+    local b = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(l, fp:GetClass(), nil) -- owned by this page, like its own tiles
+    if not ok(b) then return end
+    local box = StaticConstructObject(StaticFindObject("/Script/UMG.SizeBox"), l.WidgetTree)
+    local good, e = pcall(function()
+        box:SetWidthOverride(264); box:SetHeightOverride(175); box:SetContent(b)
+        local s = overlay:AddChildToOverlay(box); s:SetHorizontalAlignment(3); s:SetVerticalAlignment(1); s:SetPadding({ Left = 0, Top = 549, Right = 9, Bottom = 0 })
+        b:SetButtonName(FName(name)); b:SetButtonText(FText(name))
+        -- one of the game's own pictures. Not with SetButtonImageFromTexture: it wants a file reference and crashes on a picture
+        local pic = StaticFindObject("/Game/Data/UITextures/MenuImages/" .. picture); if ok(pic) then b.ButtonImage:SetBrushFromTexture(pic, false) end
+        try("pictures", function() crop(b, from) end); share(l, b, fp, from_old)
+    end)
+    if not good then pcall(function() box:RemoveFromParent() end); error(e, 0) end -- no half a tile
     fresh[#fresh + 1] = { b, 4 }; log(name .. " tile added"); return b
 end
 
+local trouble, trouble_at, pages = "", 0, {}
 local function menu_step()
-    for _, l in ipairs(FindAllOf("WB_RaceLayout_C") or {}) do
-        local good, third = pcall(function() return l:GetFullName():find("Transient") and l.UIMenuLayoutBorder3:GetChildAt(0).ButtonName:ToString() end)
-        if good and third == "FreePractice" then try("tile", function() add_tile(l, "Recce", "MainMenu_Home/T_Wiki.T_Wiki", 0.22, 0.1) end) end
-        if good and third == "CarSelection" then try("tile", function() add_tile(l, "Pacenotes", "MainMenu_Profile/T_CrewCustomization.T_CrewCustomization", nil, 0.3) end) end
-    end
+    if os.time() - trouble_at >= 2 then for _, l in ipairs(FindAllOf("WB_RaceLayout_C") or {}) do
+        local good, third = pcall(function() return ok(l) and l:GetFullName():find("Transient") and l.UIMenuLayoutBorder3:GetChildAt(0).ButtonName:ToString() end)
+        if good and third and not pages[third] then pages[third] = true; log("menu page with " .. third) end -- once each: tells what the game calls its tiles if ours is ever missing
+        local fine, e = true, nil
+        if good and third == "FreePractice" then fine, e = pcall(add_tile, l, "Recce", "MainMenu_Home/T_Wiki.T_Wiki", 0.22, 0.1) end
+        if good and third == "CarSelection" then fine, e = pcall(add_tile, l, "Pacenotes", "MainMenu_Profile/T_CrewCustomization.T_CrewCustomization", nil, 0.3) end
+        if not fine then trouble_at = os.time(); if trouble ~= tostring(e) then trouble = tostring(e); log("tile: " .. trouble) end end -- one page that fails doesn't stop the others
+    end end
     for i = #fresh, 1, -1 do -- a new tile starts out drawn as if chosen
         local t = fresh[i]; t[2] = t[2] - 1
         if t[2] < 0 or not ok(t[1]) then table.remove(fresh, i) elseif not t[1]:IsHovered() and not t[1]:HasKeyboardFocus() then try("tile colours", function() rest(t[1]) end) end
@@ -672,7 +690,7 @@ local function close_page()
     try("close pacenotes", function() if ok(p.all) then p.all:RemoveFromParent() end; if ok(p.menu) then p.menu:SetVisibility(4) end; for _, b in ipairs(tiles) do if ok(b) and b.ButtonName:ToString() == "Pacenotes" then b:SetKeyboardFocus() end end end)
 end
 local function build_page()
-    local m = live("WB_MainMenu_C"); if not m then return end; local tree = m.WidgetTree; local font = StaticFindObject(FONT); local all = make("CanvasPanel", tree); local q = { m = m, menu = m.MenuContentCanvas, all = all, rows = {}, stage = 1, from = 0, sfrom = 0, dirty = true }
+    local m; for _, x in ipairs(FindAllOf("WB_MainMenu_C") or {}) do local good, on = pcall(function() return ok(x) and x:GetFullName():find("Transient") and x:IsVisible() end); if good and on then m = x end end; m = m or live("WB_MainMenu_C"); if not m then return end; local tree = m.WidgetTree; local font = StaticFindObject(FONT); local all = make("CanvasPanel", tree); local q = { m = m, menu = m.MenuContentCanvas, all = all, rows = {}, stage = 1, from = 0, sfrom = 0, dirty = true }
     if not ok(q.menu) then q.menu = tree.RootWidget:GetChildAt(0) end
     local s = tree.RootWidget:AddChildToCanvas(all); s:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } }); s:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 }); s:SetZOrder(50)
     local function put_in(x, y, w, h, c) local z = all:AddChildToCanvas(c); z:SetPosition({ X = x, Y = y }); z:SetSize({ X = w, Y = h }); return c end
@@ -788,15 +806,17 @@ local function step()
     if hud and driving then read_app(); if hud.vis == 3 and ok(hud.w) then draw() end end
 end
 -- one loop only: a second one per mod crashes the game. The cars move every frame, all the rest ten times a second
-LoopAsync(12, function()
+local function each_frame()
+    frame = frame + 1; if pick then try("click", watch_pick) end; if board then try("notes click", watch_board) end; if page then try("pacenotes click", watch_page) end; if os.clock() >= next_step then next_step = os.clock() + 0.1; try("step", step) end
+    local film = false; if #tape.t > 0 then try("replay", function() local m = clock(); film = m ~= nil and m:IsPlaying(false); if film then play_tape(frame) elseif playing then stop_tape() end end) end
+    if not film and driving and recce then try("tape", record) end
+    if not film and (driving and recce or #cars > 0) then if not try("traffic", function() traffic(driving and recce and os.time() - app_seen <= 3 and tonumber(app.traffic) or driving and recce and #cars or 0, frame) end) then no_cars(); road = {} end end
+end
+-- The loop stays in the game's own thread. Handing each round over from a second thread could lose one, and then everything here stood still until a restart.
+if LoopInGameThreadAfterFrames then LoopInGameThreadAfterFrames(1, function() try("frame", each_frame) end)
+else LoopAsync(12, function()
     if busy then return false end; busy = true
-    ExecuteInGameThread(function()
-        frame = frame + 1; if pick then try("click", watch_pick) end; if board then try("notes click", watch_board) end; if page then try("pacenotes click", watch_page) end; if os.clock() >= next_step then next_step = os.clock() + 0.1; try("step", step) end
-        local film = false; if #tape.t > 0 then try("replay", function() local m = clock(); film = m ~= nil and m:IsPlaying(false); if film then play_tape(frame) elseif playing then stop_tape() end end) end
-        if not film and driving and recce then try("tape", record) end
-        if not film and (driving and recce or #cars > 0) then if not try("traffic", function() traffic(driving and recce and os.time() - app_seen <= 3 and tonumber(app.traffic) or driving and recce and #cars or 0, frame) end) then no_cars(); road = {} end end
-        busy = false
-    end)
+    ExecuteInGameThread(function() try("frame", each_frame); busy = false end)
     return false
-end)
+end) end
 log("ready, talking through " .. link)
