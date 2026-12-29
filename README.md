@@ -2,6 +2,8 @@
 
 Recce for Assetto Corsa Rally, done like the real thing: drive the stage slowly, call the corners out loud, check your notes on a second pass, then have them read to you. Unofficial fan tool. No game file is changed.
 
+[![YouTube](https://img.shields.io/badge/YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@KnedlOF) [![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.com/invite/FfVAAgvqkJ) [![Ko-fi](https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/knedlof)
+
 ## Install
 
 1. Download `ACR_Recce.zip` from [Releases](https://github.com/KnedlOF/ACR_RecceMod/releases/latest), unpack it anywhere and open `ACR Recce.exe`. Keep the folder: your notes are saved in it.
