@@ -19,6 +19,7 @@ link = link:gsub("[\r\n]+$", "") .. "/"
 local FONT = "/Game/Data/UI/Fonts/Rajdhani-Medium_Font.Rajdhani-Medium_Font"
 local recce, opened, fresh, hud, id, world_name, road_for, stage_km, beat = false, 0, {}, nil, 0, "", "", 0, 0
 local app, app_seq, app_seen = {}, "", 0
+local no_app -- what to say while the app is silent, further down
 
 local function log(s) print("[ACR Recce] " .. tostring(s) .. "\n") end
 local function ok(o) return o ~= nil and o:IsValid() end
@@ -127,12 +128,23 @@ local AMBER = { 1, 0.32, 0.02 }
 local function rgb(c, a) return { R = c[1], G = c[2], B = c[3], A = a or 1 } end
 local function make(class, outer) return StaticConstructObject(StaticFindObject("/Script/UMG." .. class), outer) end
 
+-- where the notebook lies: 0 is the left or top edge of the screen, 1 the right or bottom one, so it never hangs out and fits every resolution
+local BOOK_W, BOOK_H, spot = 444, 580, nil
+local function where_it_lies()
+    if spot then return spot end
+    local f = io.open(link .. "place.txt", "r"); local line = f and f:read("l") or ""; if f then f:close() end; local x, y, side = line:match("^(%S+) (%S+) (%S+)"); x, y = tonumber(x), tonumber(y)
+    if x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 and side == (app.side or side) then spot = { x, y } elseif app.side == "left" then spot = { 0.039, 0.608 } else spot = { 0.988, 0.278 } end
+    return spot
+end
+local function lay(h) local a = { X = h.spot[1], Y = h.spot[2] }; h.slot:SetAnchors({ Minimum = a, Maximum = a }); h.slot:SetAlignment(a) end
+
 local function build_hud()
     local w = make("UserWidget", U.GetGameInstance()); w.WidgetTree = make("WidgetTree", w); local tree = w.WidgetTree
     local page = make("CanvasPanel", tree); tree.RootWidget = page
     local h = { w = w, text = {}, was = {}, cells = {}, cell_was = {} }; local font = StaticFindObject(FONT)
+    local book = make("CanvasPanel", tree); h.slot = page:AddChildToCanvas(book); h.slot:SetSize({ X = BOOK_W, Y = BOOK_H }); h.slot:SetPosition({ X = 0, Y = 0 }); spot = nil; h.spot = where_it_lies(); lay(h)
     local function place(x, y, wide, high, child, ax)
-        local s = page:AddChildToCanvas(child); ax = ax or 0
+        local s = (ax and page or book):AddChildToCanvas(child); ax = ax or 0
         s:SetAnchors({ Minimum = { X = ax, Y = 0 }, Maximum = { X = ax, Y = 0 } }); s:SetPosition({ X = x, Y = y }); s:SetSize({ X = wide, Y = high }); return child
     end
     local function box(x, y, wide, high, c, a, ax) local b = make("Border", tree); b:SetBrushColor(rgb(c, a)); return place(x, y, wide, high, b, ax) end
@@ -140,18 +152,17 @@ local function build_hud()
         local t = make("TextBlock", tree); if ok(font) then t.Font.FontObject = font end; t.Font.Size = size
         t:SetJustification(just or 0); t:SetColorAndOpacity({ SpecifiedColor = rgb(c), ColorUseRule = 0 }); h.text[name] = t; return place(x, y, wide, size * 2, t, ax)
     end
-    local X, Y, A = -440, 165, 1 -- on the right: the game shows penalties under its clock on the left
-    if app.side == "left" then X, Y, A = 40, 330, 0 end
-    box(X + 6, Y + 6, 400, 452, DARK, 0.45, A); box(X, Y, 400, 452, PAPER, 0.96, A); box(X, Y, 400, 44, RED, 1, A)
+    local X, Y, A = 22, 26, nil -- inside the notebook
+    h.plain = { box(X + 6, Y + 6, 400, 452, DARK, 0.45, A), box(X, Y, 400, 452, PAPER, 0.96, A), box(X, Y, 400, 44, RED, 1, A) }
     text("title", X + 14, Y + 5, 200, 20, WHITE, 0, A); text("pass", X + 186, Y + 5, 200, 20, WHITE, 2, A)
     for i = 1, 7 do
-        box(X + 14, Y + 91 + (i - 1) * 46, 372, 1, FAINT, 0.45, A)
+        h.plain[#h.plain + 1] = box(X + 14, Y + 91 + (i - 1) * 46, 372, 1, FAINT, 0.45, A)
         text("km" .. i, X + 14, Y + 60 + (i - 1) * 46, 66, 14, FAINT, 0, A); text("row" .. i, X + 82, Y + 50 + (i - 1) * 46, 308, 23, INK, 0, A)
     end
-    h.page = place(X, Y, 400, 452, make("Image", tree), A); h.page:SetVisibility(1) -- the handwritten page the app draws; without it the plain rows show
+    h.page = place(0, 0, 444, 504, make("Image", tree), A); h.page:SetVisibility(1) -- the handwritten page the app draws; without it the plain rows show
     text("speed", X + 14, Y + 382, 372, 17, INK, 0, A); text("mic", X + 14, Y + 412, 372, 15, FAINT, 0, A)
     -- the trip meter, like the box in front of a real co-driver
-    local tx, ty = X + (A == 0 and 40 or 0), Y + 462
+    local tx, ty = X, Y + 466
     h.trip_boxes = { box(tx, ty, 400, 86, { 0.02, 0.02, 0.022 }, 0.96, A), box(tx + 10, ty + 10, 222, 66, { 0.05, 0.012, 0 }, 1, A), box(tx + 242, ty + 10, 148, 34, { 0.05, 0.012, 0 }, 1, A) }
     text("trip_name", tx + 18, ty + 12, 60, 11, AMBER, 0, A); text("trip", tx + 10, ty + 11, 212, 34, AMBER, 2, A)
     text("total", tx + 242, ty + 11, 140, 18, AMBER, 2, A); text("tripkeys", tx + 246, ty + 45, 146, 10, GREY, 0, A)
@@ -200,14 +211,14 @@ end
 local function show_page()
     local n = tonumber(app.page); if not n or hud.page_no == n then return end; hud.page_no = n
     local t = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary"):ImportFileAsTexture2D(U.GetWorld(), link .. "page" .. n % 4 .. ".png")
-    if ok(t) then hud.page:SetBrushFromTexture(t, false); hud.page:SetVisibility(3) end
+    if ok(t) then hud.page:SetBrushFromTexture(t, false); hud.page:SetVisibility(3); if hud.plain then for _, b in ipairs(hud.plain) do b:SetVisibility(1) end; for i = 1, 7 do hud.text["km" .. i]:SetVisibility(1); hud.text["row" .. i]:SetVisibility(1) end; hud.text.title:SetVisibility(1); hud.text.pass:SetVisibility(1); hud.plain = nil end end
 end
 local function draw()
     local on = os.time() - app_seen <= 3; if on then try("page", show_page) end
     put("title", "RECCE"); put("pass", on and (app.pass or "") or "")
     for i = 1, 7 do local r = on and app["row" .. i] or ""; local km, side, words = r:match("^(.-)|(.-)|(.*)$"); put("km" .. i, km or ""); put("row" .. i, words or "", side == "L" and LEFT or side == "R" and RIGHT or INK) end
-    put("speed", on and (app.speed or "") or "", on and app.fast == "1" and RED or INK)
-    put("mic", on and (app.mic or "") or "Open ACR Recce.exe, it does the listening", FAINT); suggestion(on and app.sug or ""); local empty = on and (app.say or "") == ""; if hud.empty ~= empty then hud.empty = empty; hud.bar:SetVisibility(empty and 1 or 3) end; put("say", on and (app.say or "") or "ACR Recce isn't running", on and app.flash == "1" and { 1, 0.75, 0.15 } or WHITE)
+    put("speed", on and (app.speed or "") or "", INK)
+    put("mic", on and (app.mic or "") or no_app("Open ACR Recce.exe, it does the listening"), FAINT); suggestion(on and app.sug or ""); local empty = on and (app.say or "") == ""; if hud.empty ~= empty then hud.empty = empty; hud.bar:SetVisibility(empty and 1 or 3) end; put("say", on and (app.say or "") or no_app("ACR Recce isn't running"), on and app.flash == "1" and { 1, 0.75, 0.15 } or WHITE)
     local trip = on and app.trip or ""; put("trip", trip ~= "" and trip .. " m" or ""); put("trip_name", trip ~= "" and "TRIP" or ""); put("total", trip ~= "" and (app.total or "") .. " km" or ""); put("tripkeys", trip ~= "" and (app.tripkeys or ""):gsub("|", "\n") or "")
     if hud.was.trip_on ~= (trip ~= "") then hud.was.trip_on = trip ~= ""; for _, b in ipairs(hud.trip_boxes) do b:SetVisibility(trip ~= "" and 3 or 1) end end
     local g = on and tonumber(app.wheel) or 0; local hot = g < 0 and -g or g > 0 and 15 - g or 0
@@ -543,14 +554,14 @@ local function read_app()
 end
 
 -- The app does the listening. When it isn't there the game opens it, out of sight; not again after you quit it yourself
-local tries, tried, begun, closed = 0, 0, os.time(), false
+local tries, tried, begun, closed, awake, stepped = 0, 0, os.time(), false, 0, os.time() -- awake: when the game last came back from loading; it stands still meanwhile, and so does the talk between the two
 local function need_app()
     local now = os.time(); if now - app_seen <= 3 then if app.bye == "1" then closed = true else tries = 0; closed = false end end
-    if closed or now - app_seen < 6 or now - begun < 4 or tries >= 3 or now - tried < 25 then return end; tries = tries + 1; tried = now
+    if closed or now - app_seen < 6 or now - awake < 4 or tries >= 3 or now - tried < 25 then return end; tries = tries + 1; tried = now
     local f = io.open(here .. "app.txt", "r"); local exe = f and f:read("l"); if f then f:close() end; exe = exe and exe:gsub("[\r\n]+$", "") or here .. "..\\ACR Recce.exe"
     f = io.open(exe, "r"); if not f then log("can't find the app: " .. exe); return end; f:close(); write("hide.txt", "1"); log("opening the app"); os.execute('start "" "' .. exe:gsub("/", "\\") .. '"')
 end
-local function no_app(s) return not closed and tries > 0 and os.time() - tried < 20 and "Starting ACR Recce..." or s end
+no_app = function(s) local now = os.time(); return not closed and (now - tried < 20 or now - begun < 30 or now - awake < 8) and "Starting ACR Recce..." or s end
 
 -- ------------------------------------------------------------------ traffic, chosen in Session Settings before the session
 local CARS = { [0] = "None", "A few cars", "Busy road", "Traffic jam" }
@@ -774,9 +785,34 @@ local function learn()
     for d = 0, len - 1, 300 do put(d) end; put(len); f = io.open(file, "w"); if not f then return end; f:write(table.concat(p, "\n") .. "\nend\n"); f:close(); noted = name .. tab; log("this stage's road is written down for the app: " .. name)
 end
 
+-- ------------------------------------------------------------------ moving the notebook: move the mouse and a pointer shows, then drag the page
+local LAYOUT, mouse = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary"), { at = 0 }
+local LEFT_BUTTON = { KeyName = FName("LeftMouseButton") }
+local function let_go(pc) if mouse.shown then mouse.shown = false; if ok(pc) then pc.bShowMouseCursor = mouse.before; pc.CurrentMouseCursor = 1 end end end
+local function save_spot() local f = io.open(link .. "place.txt", "w"); if f then f:write(string.format("%.4f %.4f %s\n", hud.spot[1], hud.spot[2], app.side or "right")); f:close() end end
+local function drag()
+    local w = U.GetWorld(); local pc = U.GetPlayerController(); if not ok(w) or not ok(pc) then return end
+    if hud.vis ~= 3 or not ok(hud.w) then if mouse.hold then mouse.hold = nil; save_spot() end; let_go(pc); return end
+    local dx, dy = {}, {}; pc:GetInputMouseDelta(dx, dy); local mx, my = dx.DeltaX or 0, dy.DeltaY or 0
+    local p = LAYOUT:GetMousePositionOnViewport(w); local x, y = p.X, p.Y; local now = os.clock()
+    if math.abs(mx) + math.abs(my) > 0.5 or mouse.x and math.abs(x - mouse.x) + math.abs(y - mouse.y) > 3 then
+        mouse.moved = (mouse.moved or 0) + 1; if mouse.moved > 2 then mouse.at = now; if not mouse.shown then mouse.shown = true; mouse.before = pc.bShowMouseCursor; pc.bShowMouseCursor = true end end
+    elseif now - mouse.at > 0.3 then mouse.moved = 0 end
+    mouse.x, mouse.y = x, y; if not mouse.shown then return end
+    local size, scale = LAYOUT:GetViewportSize(w), LAYOUT:GetViewportScale(w); if scale <= 0 then return end; local roomx, roomy = size.X / scale - BOOK_W, size.Y / scale - BOOK_H; if roomx < 1 or roomy < 1 then return end
+    local left, top = hud.spot[1] * roomx, hud.spot[2] * roomy; local over = x > left and x < left + BOOK_W and y > top and y < top + BOOK_H; local down = pc:IsInputKeyDown(LEFT_BUTTON)
+    if down and not mouse.down and over then mouse.hold = { x - left, y - top } end
+    if mouse.hold then
+        if down then mouse.at = now; hud.spot = { math.max(0, math.min(1, (x - mouse.hold[1]) / roomx)), math.max(0, math.min(1, (y - mouse.hold[2]) / roomy)) }; spot = hud.spot; lay(hud)
+        else mouse.hold = nil; save_spot(); log(string.format("notebook moved to %.2f %.2f", hud.spot[1], hud.spot[2])) end
+    end
+    mouse.down = down; local look = mouse.hold and 11 or over and 10 or 1; if mouse.look ~= look then mouse.look = look; pc.CurrentMouseCursor = look end
+    if not mouse.hold and now - mouse.at > (over and 6 or 2.5) then let_go(pc) end
+end
+
 local tick, busy, frame, driving, next_step = 0, false, 0, false, 0
 local function step()
-    tick = tick + 1
+    tick = tick + 1; if os.time() - stepped >= 2 then awake = os.time() end; stepped = os.time()
     if enter then if world_name:find("^MainMenu") then try("enter", on_enter) else enter = false end end
     if hud and hud.vis == 3 and G:IsGamePaused(U.GetWorld()) and ok(hud.w) then hud.vis = 1; hud.w:SetVisibility(1) end -- the page goes away with Esc
     if world_name:find("^MainMenu") then try("pacenotes", page_step) end
@@ -797,7 +833,7 @@ local function step()
         if not recce and not menu and tick % 5 == 1 then try("your notes", function() own_notes(K:IsStandalone(w)) end) end
         if drive and not hud then hud = build_hud(); log("notebook on screen") end
         driving = drive; if not recce and top.timer then try("timer", function() show_timer(true) end) end
-        if hud and hud.side ~= app.side and app.side then if ok(hud.w) then hud.w:RemoveFromParent() end; hud = build_hud() end -- moved in the settings
+        if hud and hud.side ~= app.side and app.side then os.remove(link .. "place.txt"); if ok(hud.w) then hud.w:RemoveFromParent() end; hud = build_hud() end -- moved in the settings
         if hud and ok(hud.w) then local v = driving and not G:IsGamePaused(w) and 3 or 1; if hud.vis ~= v then hud.vis = v; hud.w:SetVisibility(v) end end
         if menu or drive then read_app(); try("app", need_app) end
         beat = beat + 1
@@ -808,6 +844,7 @@ end
 -- one loop only: a second one per mod crashes the game. The cars move every frame, all the rest ten times a second
 local function each_frame()
     frame = frame + 1; if pick then try("click", watch_pick) end; if board then try("notes click", watch_board) end; if page then try("pacenotes click", watch_page) end; if os.clock() >= next_step then next_step = os.clock() + 0.1; try("step", step) end
+    if hud and driving and not mouse.broken and not try("moving the notebook", drag) then mouse.broken = true end -- once is enough: the rest goes on without it
     local film = false; if #tape.t > 0 then try("replay", function() local m = clock(); film = m ~= nil and m:IsPlaying(false); if film then play_tape(frame) elseif playing then stop_tape() end end) end
     if not film and driving and recce then try("tape", record) end
     if not film and (driving and recce or #cars > 0) then if not try("traffic", function() traffic(driving and recce and os.time() - app_seen <= 3 and tonumber(app.traffic) or driving and recce and #cars or 0, frame) end) then no_cars(); road = {} end end
@@ -819,4 +856,5 @@ else LoopAsync(12, function()
     ExecuteInGameThread(function() try("frame", each_frame); busy = false end)
     return false
 end) end
+try("app", need_app) -- at once, so it is there before the menu is
 log("ready, talking through " .. link)

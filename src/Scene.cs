@@ -52,6 +52,14 @@ namespace AcrRecce
             var k = Look_(stage, metres); if (k == null) return null; var had = _open.FirstOrDefault(q => q.Key == k.Key); if (had != null) return had;
             try { Lesson own; var s = _made.TryGetValue(k.File, out own) && own.Known == k ? own.Build() : Load(System.IO.Path.Combine(Dir, k.File)); _open.Insert(0, s); if (_open.Count > 3) _open.RemoveAt(3); return s; } catch (Exception) { return null; } // a missing or broken file: the stage is then like one the app doesn't know
         }
+        /// <summary>A notebook could get the name of the stage driven before it. When the name shares no word with the track and the road isn't that stage's, it gets its own back. True: changed.</summary>
+        public static bool Rename(Notebook b)
+        {
+            Func<string, string[]> words = t => System.Text.RegularExpressions.Regex.Split((t ?? "").ToLowerInvariant(), "[^\\p{L}]+").Where(w => w.Length > 2).ToArray(); var mine = words(b.Track); if (b.Stage == "" || b.NoRoad || b.Path.Count < 9 || mine.Length == 0 || words(b.Stage).Intersect(mine).Any()) return false;
+            Func<Scene, bool> fits = s => { if (s == null) return false; for (int i = 0; i < 4; i++) { var p = b.Path[(b.Path.Count - 1) * i / 4]; double off; Locate.Find(s.Path, p.X, p.Y, p.Z, 0, 1e9, out off); if (off > 25) return false; } double o, at = Locate.Find(s.Path, b.Path[0].X, b.Path[0].Y, b.Path[0].Z, 0, 1e9, out o); return at < 60 && Locate.SameWay(s.Path, at, b.Path[0], b.Path[6]); };
+            var now = For(b.Stage, b.StageM); if (now == null || fits(now)) return false; Look_("-", 0);
+            var k = _index.Concat(_made.Values.Select(m => m.Known)).Where(q => mine.All(words(q.Key).Contains)).FirstOrDefault(q => fits(For(q.Key, q.Menu))); b.Stage = k == null ? "" : k.Key; b.StageM = k == null ? 0 : k.Menu; return true;
+        }
         public static Scene Load(string file)
         {
             var s = new Scene(); using (var z = new BufferedStream(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), 1 << 16)) using (var r = new BinaryReader(z))

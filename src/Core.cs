@@ -18,6 +18,7 @@ namespace AcrRecce
         public double X, Y, Z;       // world position, metres
         public double Steer;         // -1..1, right positive
         public double SpeedKmh;
+        public bool Back;            // reverse gear is in
         public double Distance;      // the game's own odometer
         public string Track = "", Car = "";
     }
@@ -65,7 +66,7 @@ namespace AcrRecce
         }
 
         // We keep the memory open, so it outlives the game: packetId standing still means the game is gone.
-        int _lastPacket; DateTime _lastMove = DateTime.Now;
+        bool _geared; int _lastPacket; DateTime _lastMove = DateTime.Now;
 
         public Sample Read()
         {
@@ -78,7 +79,7 @@ namespace AcrRecce
                 else if ((DateTime.Now - _lastMove).TotalSeconds > 5)
                 { Close(); _lastMove = DateTime.Now; Status = "Start Assetto Corsa Rally"; return r; }
                 r.Steer = _pv.ReadSingle(24);
-                r.SpeedKmh = _pv.ReadSingle(28);
+                r.SpeedKmh = _pv.ReadSingle(28); int gear = _pv.ReadInt32(16); if (gear > 1 && gear < 12) _geared = true; r.Back = _geared && gear == 0; // 0 reverse, 1 neutral; only believed once it has shown a real gear
                 bool wheels = _pv.ReadSingle(88) != 0;
                 r.Distance = _gv.ReadSingle(156);
                 r.X = _gv.ReadSingle(256); r.Y = _gv.ReadSingle(260); r.Z = _gv.ReadSingle(264);
@@ -107,6 +108,7 @@ namespace AcrRecce
         public bool Spoken, Placed; // Placed: moved onto the corner it was said for
         public bool NumberFirst; // said "two right", so written and read that way round
         public string Gone;      // when it was deleted
+        public int Batch;        // deleted together with others: they come back together. 0: alone
         [ScriptIgnore] public double End { get { return S + Len; } }
         [ScriptIgnore] public int TurnIndex { get { return Tokens.FindIndex(Words.IsTurn); } }
         [ScriptIgnore] public bool IsTurn { get { return TurnIndex >= 0; } }
@@ -230,6 +232,9 @@ namespace AcrRecce
         static readonly Regex Fix = new Regex("\\b(" + string.Join("|", FixWords.Split(',').OrderByDescending(w => w.Length).ToArray()) + ")\\b(?! (cut|cutting)\\b)");
         static readonly Regex Drop = new Regex("\\b(" + string.Join("|", DropWords.Split(',').OrderByDescending(w => w.Length).ToArray()) + ")\\b");
 
+        /// <summary>"remove last three", "delete the last 2 notes", "delete three notes".</summary>
+        static readonly Regex Several = new Regex("^(delete|remove|scratch|cancel) (?:(?:the )?last (one|two|three|four|five|six|seven|\\d+)(?: (?:notes?|corners?|ones|calls?))?|(?:the )?(one|two|three|four|five|six|seven|\\d+) (?:notes|corners|ones|calls))$".Replace("|(?:the )?(one|", "|(?:the )?(?<2>one|"));
+        public static readonly string[] SeveralWords = new[] { "delete last", "remove last", "delete the last", "remove the last" }.SelectMany(v => new[] { "two", "three", "four", "five", "six", "seven" }.SelectMany(n => new[] { v + " " + n, v + " " + n + " notes" })).ToArray();
         static readonly Regex Back = new Regex("^(" + string.Join("|", BackWords.Split(',').OrderByDescending(w => w.Length).ToArray()) + ")$");
 
         /// <summary>Answer to "delete this one?": yes, no, up, down, a line number, or "" when it is something else.</summary>
@@ -243,12 +248,13 @@ namespace AcrRecce
         }
 
         /// <summary>What a sentence asks for, in order. "left four, no, left three" is a call and then its correction.</summary>
-        public class Order { public bool Zero, Metres, Fix, Drop, Back, Undo; public int Step, Side, Grade; public List<string> Tokens = new List<string>(); public List<bool> First = new List<bool>(); } // First: for each corner, was its number said first
+        public class Order { public bool Zero, Metres, Fix, Drop, Back, Undo; public int Step, Side, Grade, Many; public List<string> Tokens = new List<string>(); public List<bool> First = new List<bool>(); } // First: for each corner, was its number said first
         public static List<Order> Orders(string text)
         {
             var t = Clean(text); var r = new List<Order>(); if (t == "") return r;
             if (Back.IsMatch(t)) { r.Add(new Order { Back = true, Undo = t.StartsWith("undo") }); return r; }
             if (TripWords.Split(',').Contains(t)) { r.Add(new Order { Zero = t.Contains("trip"), Metres = t.Contains("distance") }); return r; }
+            var many = Several.Match(t); if (many.Success) { var w = many.Groups[2].Value; int n = Array.IndexOf(Ones, w); if (n < 0 && !int.TryParse(w, out n)) n = 7; r.Add(new Order { Drop = true, Many = n }); return r; }
             var gone = Drop.Match(t);
             if (gone.Success)
             {

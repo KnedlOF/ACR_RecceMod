@@ -335,6 +335,40 @@ namespace AcrRecce
                 var wrote2 = e.Do(Act.Metres); Check(nn.Tokens.Contains("Dist80"), "write it: " + wrote2); to(nn.End + 128); e.Hear("write the distance", e.Pos); Check(nn.Tokens.Contains("Dist130") && !nn.Tokens.Contains("Dist80"), "said \"write the distance\" further on: " + Words.Show(nn));
                 e.Hear("reset trip", e.Pos); Check(e.Trip == 0, "said \"reset trip\""); to(sim.S + 12); int many = nn.Tokens.Count; Check(e.Do(Act.Metres).Contains("into") && nn.Tokens.Count == many, "12 m is no distance");
             }
+            if (on("back"))
+            {
+                // backing up: the road stays the right way round, the meter counts down, and what you say again isn't written twice
+                foreach (bool against in new[] { false, true })
+                {
+                    var line = SimSource.MadeUp(); double len = line[line.Count - 1][3]; var game = line.Select(p => new PathPoint { X = p[0], Y = p[2], Z = p[1], S = p[3] }).ToList(); var drive = !against ? line : line.AsEnumerable().Reverse().Select(p => new[] { p[0], p[1], p[2], len - p[3] }).ToList(); var w = against ? "against the game's road: " : "";
+                    var dir = Path.Combine(tmp, "back" + against); var sim = new SimSource(drive, "Back" + against, 40, false, 0.5); var v = new FakeVoice(); var e = new Engine(new Settings { ReadBack = false }, v, dir); e.SetRoad(game); e.GameM = len; e.SetMode(Mode.Recce); double t = 0;
+                    Action tick = () => { var q = sim.Read(); if (against) q.Distance = len - q.Distance; e.Tick(q, t); t += 0.02; if (e.Book != null && e.Book.StageM == 0) e.Book.StageM = len; }; Action<double> to = m => { double by = m > sim.S ? 0.2 : -0.2; while (Math.Abs(sim.S - m) > 0.15) { sim.S += by; tick(); } };
+                    Func<string> all = () => string.Join(" ", e.Book.Notes.Select(n => string.Join("+", n.Tokens))); tick(); to(60); var truth = Road.Corners(e.Book.Path, 0, 1, true).Where(c => c.S > 150).ToList(); // the notebook's own metres
+                    // two corners, one to each side, with a bit of road between them
+                    int k = Enumerable.Range(0, truth.Count - 1).First(i => truth[i].Dir != truth[i + 1].Dir && truth[i + 1].S - truth[i].End > 40 && truth[i].End - truth[i].S > 15); var c1 = truth[k]; var c2 = truth[k + 1]; string s1 = c1.Dir < 0 ? "left" : "right", s2 = c2.Dir < 0 ? "left" : "right"; double d = sim.S - e.Pos;
+                    double away; Func<string> next = () => string.Join(",", e.Suggestion(out away) ?? new List<string>()), right = () => { var c = truth.First(q => q.End > e.Pos + 5); return string.Join(",", c.Tokens); }; to(c1.S - 10 + d); string a1 = next(), b1 = right(); to(c1.S - 45 + d); string a2 = next(), b2 = right(); Check(a1 == b1 && a2 == b2, w + "backed up: still the right suggestion, " + a1 + "=" + b1 + ", " + a2 + "=" + b2);
+                    // in the mouth of the corner: "brake", then the corner. They stay together, the brake first
+                    to(c1.S + 3 + d); e.Hear("brake", e.Pos); e.Hear(s1 + " three", e.Pos); var g = (c1.Dir < 0 ? "Left3" : "Right3"); Check(all() == "Brake+" + g, w + "brake, then the corner you stand in: " + all()); Check(Math.Abs(e.Book.Notes[0].S - c1.S) < 3, w + "on its corner, " + (e.Book.Notes[0].S - c1.S).ToString("0.0") + " m off");
+                    // a jump said after it comes after it
+                    to(c1.S + 6 + d); e.Hear("jump maybe", e.Pos); Check(all() == "Brake+" + g + " JumpMaybe", w + "said after the corner, written after it: " + all());
+                    to(c2.S - 20 + d); e.Hear(s2 + " four", e.Pos); var h = c2.Dir < 0 ? "Left4" : "Right4"; Check(all() == "Brake+" + g + " JumpMaybe " + h, w + "the next corner: " + all()); Check(Math.Abs(e.Book.Notes[2].S - c2.S) < 3, w + "and that on its corner too");
+                    // back to before the first one and all again: nothing twice
+                    to(c1.S - 30 + d); e.Hear(s1 + " two", e.Pos); Check(all() == "Left2 JumpMaybe Right4".Replace("Left2", c1.Dir < 0 ? "Left2" : "Right2").Replace("Right4", h), w + "backed up and said again: " + all()); to(c1.S + 10 + d); e.Hear("jump", e.Pos); e.Hear("jump", e.Pos); int jumps = e.Book.Notes.Count(n => n.Tokens[0].StartsWith("Jump"));
+                    to(c2.S - 15 + d); e.Hear(s2 + " five", e.Pos); Check(e.Book.Notes.Count(n => n.IsTurn) == 2, w + "the second one again: " + all());
+                    Check(e.Book.Notes.Zip(e.Book.Notes.Skip(1), (x, y) => y.S >= x.S).All(x => x) && Directory.GetFiles(dir, "*.json").Length == 1, w + "in road order, one notebook");
+                    // several at once
+                    while (e.Book.Notes.Count > 0) e.Remove(e.Book.Notes[0]); e.Book.Deleted.Clear(); for (int i = 0; i < 6; i++) e.Book.Notes.Add(new Note { S = 20 + i * 5, Len = 3, Tokens = new List<string> { "Left" + (i + 1) }, Spoken = true });
+                    e.Hear("remove last three", e.Pos); Check(e.Book.Notes.Count == 6 && e.Doomed().Count == 3 && e.Doomed()[0].Tokens[0] == "Left4" && e.AskList().Count == 6, w + "remove last three asks about three"); e.Hear("yes", e.Pos); Check(all() == "Left1 Left2 Left3", w + "and yes: " + all());
+                    e.Hear("bring it back", e.Pos); Check(all() == "Left1 Left2 Left3 Left4 Left5 Left6" && e.Book.Deleted.Count == 0, w + "all three come back: " + all()); e.Hear("delete the last 2 notes", e.Pos); e.Hear("no", e.Pos); Check(e.Book.Notes.Count == 6, w + "no keeps them"); e.Hear("remove last 7", e.Pos); Check(e.Doomed().Count == 6, w + "never more than there are"); e.Hear("number one", e.Pos); Check(all().StartsWith("Left2") && e.Book.Notes.Count == 5, w + "a number takes only that one: " + all());
+                    // the meter
+                    foreach (var n in e.Book.Notes.ToList()) e.Remove(n); double z = sim.S; e.Do(Act.Zero); to(z + 80); Check(Math.Abs(e.Trip - 80) < 3, w + "80 m on, the meter shows " + e.Trip.ToString("0")); double tot = e.Total; to(z + 30); Check(Math.Abs(e.Trip - 30) < 3 && Math.Abs(tot - e.Total - 50) < 3, w + "50 m back: " + e.Trip.ToString("0")); to(z - 60); Check(Math.Abs(e.Trip + 60) < 4, w + "and past zero: " + e.Trip.ToString("0")); to(z + 10); Check(Math.Abs(e.Trip - 10) < 3, w + "on again: " + e.Trip.ToString("0"));
+                    e.Book.Notes.Add(new Note { S = e.Pos - 30, Len = 10, Tokens = new List<string> { "Left3" }, Spoken = true }); to(sim.S + 50); double was = e.Trip; Check(Math.Abs(was - 70) < 4, w + "counts from the corner: " + was.ToString("0")); to(sim.S - 90); Check(Math.Abs(e.Trip + 20) < 4, w + "backed up past the corner, still counted from it: " + e.Trip.ToString("0")); to(sim.S + 90); Check(Math.Abs(e.Trip - was) < 3, w + "and right again where it was: " + e.Trip.ToString("0"));
+                    // reading: backed up, it is read again
+                    v.Said.Clear(); e.SetMode(Mode.Check); double r = sim.S; to(r + 40); e.Book.Notes.Clear(); e.Book.Notes.Add(new Note { S = e.Pos + 60, Len = 10, Tokens = new List<string> { "Right2" }, Spoken = true }); to(r + 120); int once = v.Said.Count; to(r + 20); int still = v.Said.Count; to(r + 120); Check(once == 1 && still == 1 && v.Said.Count == 2, w + "read once, silent while backing up, read again: " + once + " " + still + " " + v.Said.Count);
+                }
+                foreach (var c in new[] { "remove last 3=3", "remove the last three=3", "delete last two notes=2", "delete the last four corners=4", "delete three notes=3", "delete last=1", "remove last one=1", "remove last 12=12" }) { var q = c.Split('='); var o = Words.Orders(q[0]); Check(o.Count == 1 && o[0].Drop && Math.Max(1, o[0].Many) == int.Parse(q[1]) && o[0].Tokens.Count == 0, "said \"" + q[0] + "\""); }
+                { var o = Words.Orders("delete three left"); Check(o.Count == 1 && o[0].Many == 0 && o[0].Tokens[0] == "Left3", "delete three left is still that corner"); }
+            }
             foreach (var mirror in new[] { false, true })
             {
                 if (!on(mirror ? "mirror" : "straight")) continue;
@@ -501,7 +535,16 @@ namespace AcrRecce
 
         /// <summary>A synthetic voice says calls, the recogniser has to get them.</summary>
         static string Same(string t) { return string.Join(";", Words.Orders(t).Select(o => o.Drop + "," + o.Fix + "," + o.Grade + "," + o.Side + "," + o.Step + "," + string.Join("+", o.Tokens))); }
-        static void Speech() { Speech(false); Speech(true); }
+        static void Speech()
+        {
+            Speech(false); Speech(true); if (SpeechRecognitionEngine.InstalledRecognizers().Count == 0) return; int ok = 0, all = 0; // "remove last three": the right number, or asked again, never another one
+            using (var tts = new SpeechSynthesizer()) using (var rec = Listener.Make(false)) foreach (var v in tts.GetInstalledVoices().Select(x => x.VoiceInfo.Name)) foreach (var s in new[] { "remove last two", "remove last three", "delete last three", "delete the last four", "remove the last five notes", "delete last two notes" })
+            {
+                tts.SelectVoice(v); var ms = new MemoryStream(); tts.SetOutputToWaveStream(ms); tts.Speak(s); tts.SetOutputToNull(); ms.Position = 0; rec.SetInputToWaveStream(ms); var r = rec.Recognize(); var got = r == null ? "" : Listener.Best(r); all++;
+                var o = Words.Orders(got); if (o.Count == 1 && o[0].Drop && o[0].Many == Words.Orders(s)[0].Many) ok++; else Console.WriteLine("      " + v + " said \"" + s + "\" heard \"" + got + "\"");
+            }
+            Check(ok >= all * 0.7, "remove last three: " + ok + " of " + all + " understood");
+        }
         static void Speech(bool rare)
         {
             if (SpeechRecognitionEngine.InstalledRecognizers().Count == 0) { Console.WriteLine("SKIP  no speech recogniser"); return; }

@@ -194,7 +194,7 @@ namespace AcrRecce
     {
         public Settings Set; public Engine Engine; public bool Talking;
         readonly string _home, _app, _setFile; /* your things, and the files of the app itself: one folder, unless ACR Launcher installed the app */ readonly bool _mute; readonly Speaker _voice; readonly Listener _ears = new Listener(); readonly Buttons _btn = new Buttons();
-        readonly GameSource _game = new GameSource(); SimSource _sim; Overlay _over; readonly GameLink _link; bool _linked, _manual; int _stage = -1; Mode _pass = Mode.Off; Notebook _drove; int _over_n; double _fastSince = -1; bool _fast;
+        readonly GameSource _game = new GameSource(); SimSource _sim; Overlay _over; readonly GameLink _link; bool _linked, _manual; int _stage = -1; Mode _pass = Mode.Off; Notebook _drove;
         readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer { Interval = 15 }; readonly Stopwatch _clock = Stopwatch.StartNew();
         double _last, _paint, _flashUntil, _talkPos, _talkEnd = -99; string _flash = "", _binding; bool _refresh = true, _filling; int _frame;
         readonly Queue<double[]> _trail = new Queue<double[]>();
@@ -367,7 +367,6 @@ namespace AcrRecce
             Action<string, string> bind = (id, t) => { var b = new Pill("", 230, 34, () => { _binding = id; ShowBinds(); }); _bindBtns[id] = b; row(t, b); };
             bind("Talk", "Talk button: hold it and say the corner");
             var cars = _cars = new Choice(230); cars.Items.AddRange(Cars); cars.Chosen += () => SetTraffic(cars.At); row("Traffic on the stage", cars);
-            row("Recce speed limit, km/h (0 for none)", Num(0, 150, Set.SpeedLimit, 5, v => Set.SpeedLimit = (int)v));
             var voices = new Choice(230); if (_voice != null) voices.Items.AddRange(_voice.Voices()); voices.At = voices.Items.Count == 0 ? -1 : Math.Max(0, voices.Items.IndexOf(Set.Voice == "" ? Speaker.One : Set.Voice)); voices.Chosen += () => { Set.Voice = voices.Item; Try(); }; row("Co-driver's voice", voices);
             row("Co-driver's volume", Num(0, 100, Set.Volume, 10, v => { Set.Volume = (int)v; Try(); }));
             tick(Box("Show suggested corners", Set.Suggest, v => { Set.Suggest = v; _map.Invalidate(); })); tick(Box("Co-driver repeats what you said", Set.ReadBack, v => Set.ReadBack = v));
@@ -465,25 +464,23 @@ namespace AcrRecce
                 else
                 {
                     if (_link.Id == _stage && _pass != Mode.Off) Go(_pass); // the same stage after a break: the pass you were on
-                    else { _stage = _link.Id; _manual = false; _drove = null; _over_n = 0; Go(Mode.Recce); }
+                    else { _stage = _link.Id; _manual = false; _drove = null; Go(Mode.Recce); }
                     Screen_(_review); ByHand(false);
                 }
             }
             if (!on) return;
-            if (Engine.Book != null && _link.Stage != "" && Engine.Book.Stage != _link.Stage && (_link.LengthM <= 0 || SameLength())) { Engine.Book.Stage = _link.Stage; Engine.Touch(); }
+            if (Engine.OnThisRoad && _link.Stage != "" && Engine.Book.Stage != _link.Stage && (_link.LengthM <= 0 || SameLength())) { Engine.Book.Stage = _link.Stage; Engine.Touch(); }
             if (Engine.Book != null && Engine.Book.File != null && _found.All(q => q.File != Engine.Book.File)) Read(); // begun a moment ago
             if (Engine.Book != null && Engine.Book.Title == "") { var me = _found.FirstOrDefault(q => q.File == Engine.Book.File); if (me != null) Engine.Book.Title = me.Title; }
-            if (Engine.Book != null) { if (Engine.Book.File != null) _lastFile = Engine.Book.File; if (_link.LengthM > 0 && Math.Abs(Engine.Book.StageM - _link.LengthM) > 1) { Engine.Book.StageM = _link.LengthM; Engine.Touch(); } }
+            if (Engine.Book != null) { if (Engine.Book.File != null) _lastFile = Engine.Book.File; if (Engine.OnThisRoad && _link.LengthM > 0 && Math.Abs(Engine.Book.StageM - _link.LengthM) > 1) { Engine.Book.StageM = _link.LengthM; Engine.Touch(); } }
             if (_btn.Pressed.Contains(Set.Binds["Next"])) { _manual = true; Go(Engine.Mode == Mode.Recce ? Mode.Check : Engine.Mode == Mode.Check ? Mode.Rally : Mode.Recce); }
             if (Engine.Book != _drove)
             {
-                _drove = Engine.Book; _over_n = 0;
+                _drove = Engine.Book;
                 // a stage written to the end gets its second pass; one half done goes on being written
                 if (!_manual && _drove != null) { bool done = _drove.Notes.Count > 0 && _link.LengthM > 0 && _drove.Reach >= _link.LengthM * 0.85 && !_drove.Late; var want = done ? Mode.Check : Mode.Recce; if (Engine.Mode != want) Go(want); }
             }
-            bool over = Set.SpeedLimit > 0 && Engine.Mode != Mode.Rally && s.SpeedKmh > Set.SpeedLimit;
-            if (!over) { _fastSince = -1; _fast = false; } else if (_fastSince < 0) _fastSince = now; else if (!_fast && now - _fastSince > 1) { _fast = true; _over_n++; }
-            if (now - _paint >= 0.05 && _frame % 2 == 0) _link.Show(Page(s, now, over));
+            if (now - _paint >= 0.05 && _frame % 2 == 0) _link.Show(Page(s, now));
         }
 
         bool LearnStages() { Scene.Names = Path.Combine(_app, "game", "names.txt"); try { return Scene.Learn(Path.Combine(_home, "link", "learned"), Path.Combine(_app, "game", "names.txt")); } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; } }
@@ -564,11 +561,11 @@ namespace AcrRecce
             if (!Engine.Fresh && b.Notes.Count > 0 && Engine.Pos < 200) return "Editing " + (b.Title == "" ? "your" : b.Title + ",") + " " + b.Notes.Count + " notes. " + KeyName(Set.Binds["New"]) + ": new notebook"; return "";
         }
 
-        Dictionary<string, string> Page(Sample s, double now, bool over)
+        Dictionary<string, string> Page(Sample s, double now)
         {
             var d = new Dictionary<string, string>(); var m = Engine.Mode; bool ask = Engine.Asking != null, flash = ask || now < _flashUntil; d["cars"] = Set.Traffic.ToString();
             d["pass"] = Doing;
-            d["speed"] = m == Mode.Rally ? (int)s.SpeedKmh + " km/h" : (int)s.SpeedKmh + (Set.SpeedLimit > 0 ? " km/h, limit " + Set.SpeedLimit : " km/h") + (_over_n > 0 ? ", over it " + _over_n + "x" : ""); d["fast"] = over ? "1" : "0";
+            d["speed"] = (int)s.SpeedKmh + " km/h";
             d["mic"] = m == Mode.Rally ? "" : MicText().Replace("●", "").Trim(); d["wheel"] = Engine.LiveGrade().ToString(); d["flash"] = flash ? "1" : "0";
             double away; var sug = Engine.Suggestion(out away); var status = Status(); if (status == "") status = Hint();
             d["traffic"] = m == Mode.Rally ? "0" : Set.Traffic == 1 ? "3" : Set.Traffic == 2 ? "7" : Set.Traffic == 3 ? "18" : "0"; d["jam"] = Set.Traffic == 3 ? "1" : "0";
@@ -580,7 +577,7 @@ namespace AcrRecce
             if (m == Mode.Recce && rows.Count < 7) rows.AddRange(all.Skip(rows.Count).Take(7 - rows.Count).ToList()); // back at the start: the notes you have already stay on the page
             for (int i = 0; i < rows.Count; i++) d["row" + (i + 1)] = (rows[i].S / 1000).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "|" + (rows[i].Note == null || rows[i].Note.Dir == 0 ? "" : rows[i].Note.Dir < 0 ? "L" : "R") + "|" + Words.Show(rows[i].Tokens);
             // the page itself is a picture, drawn again only when something on it changed
-            var asked = Engine.AskList(); var lines = ask ? asked.Select((n, i) => new Paper.Row { Number = i + 1, Tokens = n.Tokens, First = n.NumberFirst, Struck = n == Engine.Asking.Pick }).ToList()
+            var asked = Engine.AskList(); var doomed = Engine.Doomed(); var lines = ask ? asked.Select((n, i) => new Paper.Row { Number = i + 1, Tokens = n.Tokens, First = n.NumberFirst, Struck = doomed.Contains(n) }).ToList()
                 : rows.Select(c => new Paper.Row { Km = (c.S / 1000).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), Tokens = c.Tokens, First = c.Note != null && c.Note.NumberFirst }).ToList();
             var head = Engine.Book == null ? "Recce" : Engine.Book.Title != "" && _stages.Any(g => g.Count > 1 && g.Any(q => q.File == Engine.Book.File)) ? Engine.Book.Title : Engine.Book.Name; if (head.Length > 19) head = head.Substring(0, 18) + "."; var now2 = ask ? "DELETE?" : m == Mode.Rally ? "READ" : Engine.Fresh || Engine.Book == null ? "NEW" : "EDIT";
             var key = head + now2 + Set.Shorthand + string.Join("|", lines.Select(l => l.Km + l.Number + l.Struck + l.First + string.Join(",", l.Tokens)));
@@ -595,6 +592,7 @@ namespace AcrRecce
         public string AskText()
         {
             var a = Engine.Asking; if (a == null) return ""; Func<string, string> key = k => Set.Binds[k].Length == 0 ? "-" : Set.Binds[k].Replace("Key ", "").Replace("Decimal", "NumPad dot").Replace("NumPad4", "NumPad 4").Replace("NumPad8", "8").Replace("NumPad2", "2");
+            if (a.Many > 1) return "Delete these " + a.Many + " notes?  Say yes or no.  " + key("Delete") + " yes, " + key("Restore") + " no, " + key("Faster") + "/" + key("Tighter") + " up/down";
             return "Delete \"" + Words.Show(a.Pick) + "\"?  Say yes, no or a number.  " + key("Delete") + " yes, " + key("Restore") + " no, " + key("Faster") + "/" + key("Tighter") + " up/down";
         }
 
@@ -644,7 +642,12 @@ namespace AcrRecce
             foreach (var g in _stages) _cards.Controls.Add(new StageCard(g, b => OpenStage(b.File), Use, SetMenu, b => Another(b, false)) { Width = _cards.ClientSize.Width - 4 });
             if (_found.Count == 0) _cards.Controls.Add(new Label { Text = "Nothing recorded yet. Press Start game, drive a stage in Recce, and it shows up here.", AutoSize = false, Width = _cards.ClientSize.Width - 4, Height = 60, Font = Look.F(11), ForeColor = Look.Dim, Padding = new Padding(2, 12, 0, 0) }); _cards.ResumeLayout();
         }
-        void Read() { Engine.Save(); _stages = AcrRecce.Engine.Stages(AcrRecce.Engine.Books(BookDir)); _found = _stages.SelectMany(g => g).OrderByDescending(b => b.LastUse).ToList(); }
+        void Read()
+        {
+            Engine.Save(); var books = AcrRecce.Engine.Books(BookDir); foreach (var b in books) if (_named.Add(b.File + b.Stage) && Scene.Rename(b)) { if (Engine.Book != null && Engine.Book.File == b.File) { Engine.Book.Stage = b.Stage; Engine.Book.StageM = b.StageM; } b.Save(BookDir); }
+            _stages = AcrRecce.Engine.Stages(books); _found = _stages.SelectMany(g => g).OrderByDescending(b => b.LastUse).ToList();
+        }
+        readonly HashSet<string> _named = new HashSet<string>(); // looked at already: does its stage's name fit
         /// <summary>The notebook as it is on disk, with the name the list shows for it.</summary>
         Notebook Fetch(string file) { var b = Notebook.Load(file); if (_found.All(q => q.File != file)) Read(); var known = _found.FirstOrDefault(q => q.File == file); if (known != null) b.Title = known.Title; return b; }
         /// <summary>The next drive on this stage uses these notes.</summary>
@@ -758,8 +761,8 @@ namespace AcrRecce
             {
                 var old = pic.Image; if (key) pic.Image = Paper.Key(1); else
                 {
-                    var two = new Bitmap(808, 572); using (var g = Graphics.FromImage(two)) for (int p = 0; p < 2 && at + p < sheets; p++)
-                        using (var b = Paper.Page(Engine.Book == null ? "Recce" : Engine.Book.Name, (at + p + 1) + " / " + sheets, all.Skip((at + p) * lines).Take(lines).Select(c => new Paper.Row { Km = (c.S / 1000).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), Tokens = c.Tokens, First = c.Note != null && c.Note.NumberFirst }).ToList(), lines, 8, Set.Shorthand, 1)) g.DrawImage(b, p * 408, 0, b.Width, b.Height);
+                    var two = new Bitmap(856, 624); using (var g = Graphics.FromImage(two)) for (int p = 0; p < 2 && at + p < sheets; p++)
+                        using (var b = Paper.Page(Engine.Book == null ? "Recce" : Engine.Book.Name, (at + p + 1) + " / " + sheets, all.Skip((at + p) * lines).Take(lines).Select(c => new Paper.Row { Km = (c.S / 1000).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), Tokens = c.Tokens, First = c.Note != null && c.Note.NumberFirst }).ToList(), lines, 8, Set.Shorthand, 1)) g.DrawImage(b, p * 412, 0, b.Width, b.Height);
                     pic.Image = two;
                 }
                 if (old != null) old.Dispose();

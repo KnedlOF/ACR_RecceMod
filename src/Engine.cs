@@ -18,7 +18,7 @@ namespace AcrRecce
         public bool Suggest = true, WriteSuggestions = false, Measured = false, ReadBack = true, AlwaysListen = false, SpeechInput = true, Overlay = true, PageLeft = false, Shorthand = true, NumberFirst = false, TripAuto = true; // TripAuto: the trip meter starts again by itself after every corner you wrote. NumberFirst: how you said your last corner, for suggestions you accept
         public int Traffic = 1; // other cars on the stage in Recce: 0 none, 1 a few, 2 many, 3 a traffic jam
         public string Voice = ""; public int Rate = 3, Volume = 100;
-        public int OverlayX = -1, OverlayY = 30, SpeedLimit = 80; // recce speed limit in km/h, 0 for none
+        public int OverlayX = -1, OverlayY = 30;
         public Dictionary<string, string> Binds = new Dictionary<string, string>
         {
             { "Talk", "Key NumPad0" }, { "Faster", "Key NumPad8" }, { "Tighter", "Key NumPad2" }, { "Caution", "Key NumPad1" },
@@ -42,7 +42,8 @@ namespace AcrRecce
         PathPoint _prev; double _spoken = -1, _nextScan, _nextRoad; string _track = "";
         double _saveAt; bool _dirty; List<StageFile> _stages;
         StageMatch _road; List<Corner> _ahead; double _roadS; // the stage's own road, when the launcher has read it
-        readonly HashSet<Note> _now = new HashSet<Note>(); // written on this drive
+        readonly Dictionary<Note, double> _now = new Dictionary<Note, double>(); // written on this drive, and where the car was then
+        double _lastAt = double.MinValue, _peak; // where the last call was said; how far we've been: behind it we are going back
         PathPoint _lastP; // where the car was when it was last followed
         Note _last; // the call written or changed last: "correct it to..." is about this one
         readonly HashSet<string> _kept = new HashSet<string>(); // notebooks already copied to the backup folder this time
@@ -54,7 +55,7 @@ namespace AcrRecce
         public void SetMode(Mode m)
         {
             if (Mode == Mode.Recce && m != Mode.Recce) Finish();
-            _voice.Stop(); Asking = null; Mode = m; Message = ""; _spoken = Pos - 1; _now.Clear();
+            _voice.Stop(); Asking = null; Mode = m; Message = ""; _spoken = Pos - 1; _peak = Pos; _now.Clear();
             if (Book == null) _start.Clear();
         }
 
@@ -67,11 +68,22 @@ namespace AcrRecce
             var p = way > 0 ? _gameRoad : _gameRoad.AsEnumerable().Reverse().Select(q => new PathPoint { X = q.X, Y = q.Y, Z = q.Z, S = len - q.S }).ToList();
             _gameCorners = Road.Corners(p.Select(q => new PathPoint { X = q.X, Z = q.Z, S = q.S }).ToList(), 0, 1, true);
         }
+        List<PathPoint> _liesOn; Notebook _liesIn; int _lies;
+        /// <summary>Does the open notebook run along the game's road (1), against it (-1), or isn't that known (0)?</summary>
+        int Lies()
+        {
+            if (Book == null || _gameRoad == null || Book.Path.Count < 2) return 0; if (_liesOn == _gameRoad && _liesIn == Book && _lies != 0) return _lies;
+            var a = Book.Path[0]; var b = Book.Path.FirstOrDefault(q => q.S - a.S >= 12); if (b == null) return 0; double off, at = Locate.Find(_gameRoad, a.X, a.Y, a.Z, 0, 1e9, out off); if (off > 12) return 0;
+            _liesOn = _gameRoad; _liesIn = Book; return _lies = Locate.SameWay(_gameRoad, at, a, b) ? 1 : -1;
+        }
+        /// <summary>The open notebook is the one for the stage being driven now, not one left over from before.</summary>
+        public bool OnThisRoad { get { return Book != null && _lastP != null && Mode != Mode.Off && (_gameRoad == null || Lies() != 0); } }
         void OnRoad(Sample s)
         {
             if (_gameRoad == null) return;
             if (double.IsNaN(_lastD) || Math.Abs(s.Distance - _lastD) > 60) _lastD = s.Distance; // first look, or put back at the start
-            else if (Math.Abs(s.Distance - _lastD) > 4) { _corners(s.Distance > _lastD ? 1 : -1); _lastD = s.Distance; }
+            int lies = Lies(); if (lies != 0) { _corners(lies); _lastD = s.Distance; } // the notebook knows which way the stage goes; the car can also be reversing
+            else if (Math.Abs(s.Distance - _lastD) > 4) { if (!s.Back) _corners(s.Distance > _lastD ? 1 : -1); _lastD = s.Distance; }
             _roadS = _way > 0 ? s.Distance : _gameRoad[_gameRoad.Count - 1].S - s.Distance;
             if (Book != null && !Book.HandSure) SetHand(1, true);
         }
@@ -247,35 +259,41 @@ namespace AcrRecce
             if (_prev != null)
             {
                 double step = Dist(p, _prev);
-                if (step > 12 + s.SpeedKmh / 3.6 * 0.5) Jumped(p); /* restarted, or put back on the road */ else { Trip += step; Total += step; }
+                if (step > 12 + s.SpeedKmh / 3.6 * 0.5) Jumped(p); /* restarted, or put back on the road */ else { step *= Way(_prev, p); Trip += step; Total = Math.Max(0, Total + step); }
             }
             else if (Book != null && Book.Track == s.Track && _lastP != null && Dist(p, _lastP) < 10) { } // back from a break in the same place: same notebook, same page
             else if (Book != null) Detach(); // recording or reading starts here: check it's the right notebook
             _prev = p;
             if (Book == null) { Attach(p, s); return; }
-            Complete(); Follow(p); _lastP = p; AutoTrip();
+            Complete(); Follow(p); _lastP = p; AutoTrip(); foreach (var n in _now.Where(q => q.Value > Pos + 8 && q.Value < double.MaxValue).Select(q => q.Key).ToList()) _now[n] = double.MaxValue; // backed up in front of where these were said: they can be said again
             if (Mode == Mode.Recce) Write(now); else ReadAhead(s.SpeedKmh / 3.6);
         }
 
         // ---------------------------------------------------------------- the trip meter
-        /// <summary>Metres since it was last set to zero, and since the start of the drive: what the car really drove, like the box in a rally car.</summary>
+        /// <summary>1 when the car moved on along the stage, -1 when it went back.</summary>
+        int Way(PathPoint a, PathPoint b)
+        {
+            if (Book == null || Book.Path.Count < 2) return Last.Back ? -1 : 1; var p = Book.Path; int i = Math.Max(0, Math.Min(p.Count - 2, Scene.Index(p, Pos))); var u = p[i]; var v = p[i + 1];
+            return (v.X - u.X) * (b.X - a.X) + (v.Y - u.Y) * (b.Y - a.Y) + (v.Z - u.Z) * (b.Z - a.Z) < 0 ? -1 : 1;
+        }
+        /// <summary>Metres since it was last set to zero, and since the start of the drive, along the stage: going back counts down, below zero when you back up past the place it was zeroed.</summary>
         public double Trip { get; private set; }
         public double Total { get; private set; }
         Note _tripFrom; // the corner the trip is counted from
         Note Passed() { return Book.Notes.LastOrDefault(n => n.IsTurn && n.End <= Pos); }
         void AutoTrip()
         {
-            if (!Set.TripAuto || Mode == Mode.Rally) return; var n = Passed(); if (n == null || n == _tripFrom) return;
+            if (!Set.TripAuto || Mode == Mode.Rally) return; var n = Passed(); if (n == null || n == _tripFrom || _tripFrom != null && n.S <= _tripFrom.S && Book.Notes.Contains(_tripFrom)) return; // backing up past a corner doesn't start it again
             _tripFrom = n; if (Pos - n.End < 400) Trip = Pos - n.End; // also right when you call the corner after driving it
         }
         string Zero() { Trip = 0; _tripFrom = Book.Notes.LastOrDefault(n => n.IsTurn && n.S <= Pos + 5); return "Trip 0"; }
         /// <summary>Writes the trip's metres behind the corner they are counted from.</summary>
         string Metres()
         {
-            var n = _tripFrom != null && Book.Notes.Contains(_tripFrom) ? _tripFrom : Passed(); if (n == null) return "No corner before this to write a distance to";
-            if (Trip < 30) return "Say \"into\": it's only " + (int)Trip + " m";
-            n.Tokens.RemoveAll(t => Words.IsDistance(t) || t == "LongStraight"); n.Tokens.Add(Trip > 450 ? "LongStraight" : "Dist" + Words.Distances.OrderBy(d => Math.Abs(d - Trip)).First());
-            n.Spoken = true; _now.Add(n); _last = n; if (Set.ReadBack) { _voice.Stop(); _voice.Say(Words.Say(n)); } Touch(); return Words.Show(n) + "   (trip " + (int)Trip + " m)";
+            var n = Trip >= 0 && _tripFrom != null && Book.Notes.Contains(_tripFrom) ? _tripFrom : Passed(); if (n == null) return "No corner before this to write a distance to"; double m = Math.Abs(Trip); // measured backwards: it belongs to the corner you backed up to
+            if (m < 30) return "Say \"into\": it's only " + (int)m + " m";
+            n.Tokens.RemoveAll(t => Words.IsDistance(t) || t == "LongStraight"); n.Tokens.Add(m > 450 ? "LongStraight" : "Dist" + Words.Distances.OrderBy(d => Math.Abs(d - m)).First());
+            n.Spoken = true; Mark(n, Pos); if (Set.ReadBack) { _voice.Stop(); _voice.Say(Words.Say(n)); } Touch(); return Words.Show(n) + "   (trip " + (int)m + " m)";
         }
 
         void Detach()
@@ -295,6 +313,7 @@ namespace AcrRecce
 
         void Attach(PathPoint p, Sample s)
         {
+            if (s.Back) { _start.Clear(); return; } // the first metres tell which way the stage goes
             if (_start.Count > 0 && Dist(p, _start[_start.Count - 1]) < 1.9) return;
             p.S = _start.Count == 0 ? 0 : _start[_start.Count - 1].S + Dist(p, _start[_start.Count - 1]);
             _start.Add(p);
@@ -337,7 +356,7 @@ namespace AcrRecce
         void Opened(Notebook nb, double at)
         {
             if (nb.Track == "") { nb.Track = _track; } if (nb.Car == "") nb.Car = Last == null ? "" : Last.Car;
-            Book = nb; Fresh = nb.Notes.Count == 0; Pos = at; nb.Used = Math.Max(nb.Used, DateTime.UtcNow.Ticks); _dirty = true; _spoken = at - 1; _nextScan = 0; _nextRoad = 130; Message = "";
+            Book = nb; Fresh = nb.Notes.Count == 0; Pos = _peak = at; _lastAt = double.MinValue; nb.Used = Math.Max(nb.Used, DateTime.UtcNow.Ticks); _dirty = true; _spoken = at - 1; _nextScan = 0; _nextRoad = 130; Message = "";
             if (nb.File != null && nb.Notes.Count > 0 && _kept.Add(nb.File)) Backup(); // yesterday's notes stay safe whatever today's drive does to them
             Changed();
         }
@@ -470,16 +489,16 @@ namespace AcrRecce
             if (Asking != null)
             {
                 var a = Words.Answer(text); if (a == "yes") return Confirm(); if (a == "no") return Keep(); if (a == "up" || a == "down") return Move(a == "up" ? -1 : 1);
-                if (a != "") { var l = AskList(); int k = int.Parse(a) - 1; if (k >= l.Count) return "There is no number " + a; Asking.Pick = l[k]; return Confirm(); }
+                if (a != "") { var l = AskList(); int k = int.Parse(a) - 1; if (k >= l.Count) return "There is no number " + a; Asking.Pick = l[k]; Asking.Many = 1; return Confirm(); }
                 // naming one that is on the page only points at it: it could also be your next corner
-                var o = Words.Orders(text); if (o.Count == 1 && !o[0].Fix && o[0].Tokens.Any(Words.IsTurn)) { var hit = AskList().LastOrDefault(n => o[0].Tokens.All(n.Tokens.Contains)); if (hit != null) { Asking.Pick = hit; Asking.Until = _time + 15; return ""; } }
+                var o = Words.Orders(text); if (o.Count == 1 && !o[0].Fix && o[0].Tokens.Any(Words.IsTurn)) { var hit = AskList().LastOrDefault(n => o[0].Tokens.All(n.Tokens.Contains)); if (hit != null) { Asking.Pick = hit; Asking.Many = 1; Asking.Until = _time + 15; return ""; } }
                 if (o.Count == 0) return ""; Asking = null;
             }
             foreach (var o in Words.Orders(text))
             {
                 string r;
                 if (o.Back) r = o.Undo && !_justDeleted ? AskDelete(null) : Restore(null);
-                else if (o.Drop) r = AskDelete(o.Tokens);
+                else if (o.Drop) r = AskDelete(o.Tokens, Math.Max(1, o.Many));
                 else if (o.Zero || o.Metres) r = Do(o.Zero ? Act.Zero : Act.Metres);
                 else if (o.Step != 0) r = Do(o.Step > 0 ? Act.Faster : Act.Tighter);
                 else { if (o.First.Count > 0) Set.NumberFirst = o.First[o.First.Count - 1]; _justDeleted = false; r = o.Fix ? Correct(o, at) : Write(o.Tokens, o.First, at); }
@@ -489,7 +508,9 @@ namespace AcrRecce
         }
 
         // ---------------------------------------------------------------- deleting: always asks first, and can be taken back
-        public class Question { public Note Pick; public double Until; }
+        public class Question { public Note Pick; public int Many = 1; public double Until; }
+        /// <summary>The notes that go when you say yes: the one picked, and those right before it.</summary>
+        public List<Note> Doomed() { if (Asking == null || Book == null) return new List<Note>(); int i = Book.Notes.IndexOf(Asking.Pick); return i < 0 ? new List<Note>() : Book.Notes.Skip(Math.Max(0, i - Asking.Many + 1)).Take(Math.Min(i + 1, Asking.Many)).ToList(); }
         /// <summary>Set while the page asks "delete this one?".</summary>
         public Question Asking { get; private set; }
 
@@ -497,19 +518,23 @@ namespace AcrRecce
         public List<Note> AskList()
         {
             if (Asking == null || Book == null) return new List<Note>(); int i = Book.Notes.IndexOf(Asking.Pick);
-            return Book.Notes.Skip(Math.Max(0, Math.Min(i - 4, Book.Notes.Count - 7))).Take(7).ToList();
+            return Book.Notes.Skip(Math.Max(0, Math.Min(Math.Min(i - 4, i - Asking.Many + 1), Book.Notes.Count - 7))).Take(7).ToList();
         }
-        string AskDelete(List<string> named)
+        string AskDelete(List<string> named, int many = 1)
         {
-            Note n;
+            Note n; if (many > 7) return "No more than 7 at once";
             if (named != null && named.Count > 0) { n = Book.Notes.Where(q => named.All(q.Tokens.Contains)).OrderBy(q => Math.Abs(q.S - Pos)).FirstOrDefault(); if (n == null) return "No " + Words.Say(named) + " in the notebook"; }
             else n = _last != null && Book.Notes.Contains(_last) ? _last : (Mode == Mode.Recce ? Book.Notes.LastOrDefault(q => q.S <= Pos + 150) : Target()) ?? Book.Notes.LastOrDefault();
-            if (n == null) return "Nothing to delete"; Asking = new Question { Pick = n, Until = _time + 15 };
-            if (Set.ReadBack) { _voice.Stop(); _voice.Say("delete " + Words.Say(n) + "?"); } return "";
+            if (n == null) return "Nothing to delete"; many = Math.Max(1, Math.Min(many, Book.Notes.IndexOf(n) + 1)); Asking = new Question { Pick = n, Many = many, Until = _time + 15 };
+            if (Set.ReadBack) { _voice.Stop(); _voice.Say(many > 1 ? "delete " + many + " notes?" : "delete " + Words.Say(n) + "?"); } return "";
         }
-        string Move(int by) { int i = Book.Notes.IndexOf(Asking.Pick) + by; if (i >= 0 && i < Book.Notes.Count) Asking.Pick = Book.Notes[i]; Asking.Until = _time + 15; return ""; }
+        string Move(int by) { int i = Book.Notes.IndexOf(Asking.Pick) + by; if (i >= Asking.Many - 1 && i < Book.Notes.Count) Asking.Pick = Book.Notes[i]; Asking.Until = _time + 15; return ""; }
         string Keep() { Asking = null; return "Kept, nothing deleted"; }
-        string Confirm() { var n = Asking.Pick; Asking = null; Remove(n); if (Set.ReadBack) _voice.Say("deleted"); return "Deleted: " + Words.Show(n); }
+        string Confirm()
+        {
+            var l = Doomed(); Asking = null; if (l.Count == 0) return "Nothing to delete"; int batch = l.Count == 1 ? 0 : 1 + Book.Deleted.Select(q => q.Batch).DefaultIfEmpty(0).Max(); foreach (var n in l) { n.Batch = batch; Remove(n); }
+            if (Set.ReadBack) _voice.Say("deleted"); return l.Count == 1 ? "Deleted: " + Words.Show(l[0]) : "Deleted " + l.Count + " notes";
+        }
 
         /// <summary>Takes a note out. It stays in the notebook's list of deleted ones.</summary>
         public void Remove(Note n)
@@ -520,9 +545,22 @@ namespace AcrRecce
         /// <summary>Puts a deleted note back where it was: the last one when none is named.</summary>
         public string Restore(Note n)
         {
-            if (Book == null) return ""; Asking = null; if (n == null) n = Book.Deleted.LastOrDefault(); if (n == null || !Book.Deleted.Remove(n)) return "Nothing to bring back";
-            n.Gone = null; Book.Notes.Add(n); Book.Sort(); _last = n; _now.Add(n); _justDeleted = Book.Deleted.Count > 0 && _justDeleted; if (Set.ReadBack && Mode != Mode.Off) _voice.Say(Words.Say(n)); Touch(); Save(); return "Back: " + Words.Show(n);
+            if (Book == null) return ""; Asking = null;
+            if (n == null && Book.Deleted.Count > 0 && Book.Deleted[Book.Deleted.Count - 1].Batch > 0) // gone together, back together
+            {
+                int batch = Book.Deleted[Book.Deleted.Count - 1].Batch; var l = Book.Deleted.Where(q => q.Batch == batch).ToList(); foreach (var q in l) { Book.Deleted.Remove(q); q.Gone = null; q.Batch = 0; Book.Notes.Add(q); Mark(q, Pos); }
+                Book.Sort(); _justDeleted = Book.Deleted.Count > 0 && _justDeleted; Touch(); Save(); return "Back: " + l.Count + " notes";
+            }
+            if (n == null) n = Book.Deleted.LastOrDefault(); if (n == null || !Book.Deleted.Remove(n)) return "Nothing to bring back";
+            n.Gone = null; n.Batch = 0; Book.Notes.Add(n); Book.Sort(); Mark(n, Pos); _justDeleted = Book.Deleted.Count > 0 && _justDeleted; if (Set.ReadBack && Mode != Mode.Off) _voice.Say(Words.Say(n)); Touch(); Save(); return "Back: " + Words.Show(n);
         }
+
+        void Mark(Note n, double at) { _now[n] = at; _last = n; _lastAt = at; }
+        /// <summary>Said while going on from the last call, not after backing up: then it comes after it on the page too.</summary>
+        bool GoingOn(double at) { return _last != null && Mode == Mode.Recce && Book.Notes.Contains(_last) && _now.ContainsKey(_last) && at >= _lastAt - 8 && _last.S < at + 160; }
+        /// <summary>May a call replace this note? One from an earlier drive, or one you have backed up in front of.</summary>
+        bool Open_(Note n, double at) { double was; return !_now.TryGetValue(n, out was) || at < was - 8; }
+        static bool Over(Note n, double s, double end) { return Math.Abs(n.S - s) < 8 || n.S < end - 2 && n.End > s + 2; }
 
         Note At(double at) { return Mode == Mode.Recce ? Book.Notes.LastOrDefault(n => n.S <= at + 150) : Target(); }
 
@@ -542,15 +580,15 @@ namespace AcrRecce
             else if (n.IsTurn && o.Tokens.All(t => Words.IsDetail(t) || Words.IsDistance(t))) { if (o.Tokens.Any(Words.IsDistance)) n.Tokens.RemoveAll(Words.IsDistance); foreach (var d in o.Tokens) AddWord(n, d); }
             else n.Tokens = o.Tokens;
             if (n.Dir != was && n.Dir != 0) { var c = Coming(n.Dir, n.S - 20, n.Tokens, n); if (c != null) { n.S = c.S + Pos - _roadS; n.Len = c.End - c.S; n.Placed = true; } } // the other side is another bend
-            n.Spoken = true; _last = n; _now.Add(n); Book.Sort(); if (Set.ReadBack) _voice.Say(Words.Say(n)); Touch();
+            n.Spoken = true; Mark(n, at); Book.Sort(); if (Set.ReadBack) _voice.Say(Words.Say(n)); Touch();
             var r = "Corrected: " + Words.Show(n); if (more != null) r += ", " + Write(more, o.First.Skip(1).ToList(), n.End + 26); return r;
         }
 
         /// <summary>The corner on the game's own road that a call can mean and that has no note yet.</summary>
-        Corner Coming(int side, double from, List<string> g, Note not)
+        Corner Coming(int side, double from, List<string> g, Note not, double after = double.MinValue)
         {
             if (_gameCorners == null) return null; double ds = Pos - _roadS;
-            return _gameCorners.Where(q => q.Dir == side && q.End + ds >= from - 25 && q.S + ds <= from + 150 && !Book.Notes.Any(n => n != not && n.IsTurn && Math.Abs(n.S - q.S - ds) < 8))
+            return _gameCorners.Where(q => q.Dir == side && q.End + ds >= from - 25 && q.S + ds <= from + 150 && q.S + ds > after && !Book.Notes.Any(n => n != not && n.IsTurn && Math.Abs(n.S - q.S - ds) < 8))
                 // two could be meant, the one you're leaving and the next: the one that looks most like your call, then the nearest
                 .OrderBy(q => 25 * Math.Abs(Speed(q.Tokens) - Speed(g)) + 2 * Math.Max(0, from - q.End - ds) + 0.3 * Math.Max(0, q.S + ds - from)).FirstOrDefault();
         }
@@ -574,28 +612,40 @@ namespace AcrRecce
             foreach (var g in groups)
             {
                 if (g.All(t => t == "Into" || t == "And")) continue;
-                int side = Side(g);
+                int side = Side(g); bool on = GoingOn(at);
                 if (side == 0 && g.All(t => Words.IsDetail(t) || Words.IsDistance(t)))
                 {
-                    // "don't cut" or "one hundred" straight after a corner belongs to it
-                    var last = Target();
-                    if (last != null && (Mode != Mode.Recce || at < last.End + 35)) { foreach (var t in g) AddWord(last, t); _last = last; continue; }
+                    // "don't cut" or "one hundred" straight after a corner belongs to it; after backing up, to the corner you stand at
+                    var last = Mode != Mode.Recce ? Target() : on ? (_last.IsTurn ? _last : Target()) : _now.Count == 0 ? Target() : Book.Notes.FirstOrDefault(n => n.IsTurn && n.End + 35 > at && n.S < at + 60) ?? Target();
+                    if (last != null && (Mode != Mode.Recce || at < last.End + 35)) { foreach (var t in g) AddWord(last, t); Mark(last, at); continue; }
                 }
-                if (side == 0) { _last = new Note { S = at + 5, Len = 10, Tokens = g, Spoken = true, Placed = true }; Book.Notes.Add(_last); Book.Sort(); continue; }
-                // A call is a new corner, unless the note there is from an earlier drive.
-                var hit = Book.Notes.Where(n => n.Dir == side && !_now.Contains(n) && n.End >= from - 25 && n.S <= from + 150).OrderBy(n => n.S).FirstOrDefault();
+                if (side == 0)
+                {
+                    double s = at + 5; if (on && s <= _last.S) s = _last.IsTurn ? _last.End + 1 : _last.S + 1; // the page keeps the order you say things in
+                    var same = Mode != Mode.Recce ? null : Book.Notes.Where(n => !n.IsTurn && n.Tokens[0] == g[0] && Math.Abs(n.S - s) < 40 && Open_(n, at)).OrderBy(n => Math.Abs(n.S - s)).FirstOrDefault(); // said again: not twice
+                    if (same != null) { same.S = s; same.Tokens = g; same.Spoken = same.Placed = true; Mark(same, at); } else { var n = new Note { S = s, Len = 10, Tokens = g, Spoken = true, Placed = true }; Book.Notes.Add(n); Mark(n, at); }
+                    Book.Sort(); continue;
+                }
+                // A call is the next corner on that side: a new one, or one with a note from an earlier drive, or from before you backed up.
+                double after = !on ? double.MinValue : _last.IsTurn ? _last.S + 1 : _last.S - 30, ds = Pos - _roadS; Note hit = null; Corner spot = null; double best = double.MaxValue;
+                Action<double, double, double, Note, Corner> look = (s, end, speed, n, c) =>
+                {
+                    if (end < from - 25 || s > from + 150 || s <= after) return; double w = Book.Driven < 0 && n == null ? 1000 + s - from : 25 * Math.Min(Math.Abs(speed - Speed(g)), n == null ? 9 : Math.Abs(Speed(n.Tokens) - Speed(g))) + 2 * Math.Max(0, from - end) + 0.3 * Math.Max(0, s - from);
+                    if (w < best) { best = w; hit = n; spot = c; }
+                };
+                foreach (var q in Book.Shapes.Where(q => q.Dir == side)) { var n = Book.Notes.Where(x => x.Dir == side && Over(x, q.S, q.End)).OrderBy(x => Math.Abs(x.S - q.S)).FirstOrDefault(); if (n == null || Open_(n, at)) look(q.S, q.End, Speed(q.Tokens), n, new Corner { S = q.S, End = q.End }); }
+                foreach (var n in Book.Notes.Where(n => n.Dir == side && Open_(n, at) && !Book.Shapes.Any(q => q.Dir == side && Over(n, q.S, q.End)))) look(n.S, n.End, Speed(n.Tokens), n, null);
                 if (hit == null)
                 {
-                    var shape = Book.Shapes.Where(q => q.Dir == side && !Book.Notes.Any(n => n.IsTurn && Math.Abs(n.S - q.S) < 1) && q.End >= from - 25 && q.S <= from + 150)
-                        .OrderBy(q => Book.Driven < 0 ? q.S : 25 * Math.Abs(Speed(q.Tokens) - Speed(g)) + 2 * Math.Max(0, from - q.End) + 0.3 * Math.Max(0, q.S - from)).FirstOrDefault(); // the road ahead is known: the one that looks most like your call
-                    var ds = Pos - _roadS; var coming = shape != null ? null : Coming(side, from, g, null); // the corner may still be ahead: the game's road says exactly where it is
-                    hit = shape != null ? new Note { S = shape.S, Len = shape.Len, Placed = true } : coming != null ? new Note { S = coming.S + ds, Len = coming.End - coming.S, Placed = true } : new Note { S = from + 20, Len = 15 };
-                    // "caution" said just before belongs to this corner
-                    var early = Book.Notes.LastOrDefault(n => !n.IsTurn && n.S > at - 100 && n.S <= hit.S && n.Tokens.All(Words.IsDetail));
-                    if (early != null) { Book.Notes.Remove(early); g.InsertRange(0, early.Tokens); }
+                    if (spot == null) { var c = Coming(side, from, g, null, after); if (c != null) spot = new Corner { S = c.S + ds, End = c.End + ds }; } // the corner may still be ahead: the game's road says exactly where it is
+                    hit = spot != null ? new Note { S = spot.S, Len = spot.End - spot.S, Placed = true } : new Note { S = Math.Max(from + 20, on ? _last.S + 2 : 0), Len = 15 };
+                    // "caution" said just before belongs to this corner, also when you stand in it already
+                    var early = Book.Notes.LastOrDefault(n => !n.IsTurn && n.S > at - 100 && (n.S <= hit.S || on && n == _last) && n.Tokens.All(Words.IsDetail));
+                    if (early != null) { Book.Notes.Remove(early); _now.Remove(early); g.InsertRange(0, early.Tokens); }
+                    else if (on && !_last.IsTurn && _last.S >= hit.S) _last.S = Math.Max(0, hit.S - 1); // "jump", then the corner you stand in: the jump stays in front
                     Book.Notes.Add(hit);
                 }
-                hit.Tokens = g; hit.NumberFirst = corner < first.Count && first[corner]; corner++; hit.Spoken = true; _now.Add(hit); _last = hit; Book.Sort(); from = hit.End + 26;
+                hit.Tokens = g; hit.NumberFirst = corner < first.Count && first[corner]; corner++; hit.Spoken = true; Mark(hit, at); Book.Sort(); from = hit.End + 26;
             }
             if (Set.ReadBack && Mode == Mode.Recce) _voice.Say(Words.Say(tok, first));
             Touch(); return Words.Show(tok, first);
@@ -639,7 +689,7 @@ namespace AcrRecce
             var known = _gameCorners ?? _ahead; if (known != null && _roadS >= 0)
             {
                 // not again what you have just written
-                double ds = Pos - _roadS; var c = known.FirstOrDefault(q => q.End > _roadS + 5 && !(Mode == Mode.Recce && _now.Any(n => n.Dir == q.Dir && Math.Abs(n.S - q.S - ds) < 12))); if (c == null || c.S > _roadS + 200) return null;
+                double ds = Pos - _roadS; var c = known.FirstOrDefault(q => q.End > _roadS + 5 && !(Mode == Mode.Recce && _now.Keys.Any(n => n.Dir == q.Dir && Math.Abs(n.S - q.S - ds) < 12))); if (c == null || c.S > _roadS + 200) return null;
                 away = c.S - _roadS; return c.Tokens;
             }
             var l = Book.Shapes.LastOrDefault(q => q.S <= Pos); if (l == null || Pos - l.End > 80) return null;
@@ -670,6 +720,7 @@ namespace AcrRecce
         // ---------------------------------------------------------------- reading back
         void ReadAhead(double v)
         {
+            if (Pos > _peak) _peak = Pos; if (Pos < _peak - 30) { _peak = Pos + 30; _spoken = Math.Min(_spoken, Pos); return; } // backing up: nothing is read, and what comes again is read again
             if (Pos < _spoken - 200 && Pos < 100) _spoken = Pos - 1;
             var calls = Calls.Build(Book.Notes, Set.Measured); double lead = Math.Max(45, 15 + v * Set.LeadSeconds);
             for (int i = 0; i < calls.Count; i++)

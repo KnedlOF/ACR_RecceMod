@@ -112,7 +112,7 @@ Open a stage with **Review and edit**. The map shows the road with your notes on
 
 The page says EDIT in this pass, because you are changing notes you already have.
 
-Num pad 9 always moves to the next pass. Like a real recce there is a speed limit (80 km/h, change it in the settings); the page counts how often you broke it.
+Num pad 9 always moves to the next pass.
 
 A new recce drive over the same road replaces the calls you say again and keeps the rest.
 
@@ -135,6 +135,7 @@ To change the call you wrote last:
 To delete and get back:
 
 - "delete that" or "delete right four": the page shows numbered lines with that note struck through. Say "yes", "no", a line number, "up" or "down". Buttons work too: Num pad . is yes, 4 is no, 8 / 2 move. Without an answer nothing is deleted. Calling the next corner also cancels it.
+- "remove last three" or "delete the last 4 notes": strikes through that many, up to seven, and asks once. "bring it back" brings all of them back together.
 - "undo" or "bring it back" (or Num pad 4) returns the last one to its place.
 - In the app, **More** > "Get back deleted notes" lists every deleted note of the stage. "Get back deleted" on the start screen lists deleted stages.
 
@@ -170,9 +171,19 @@ Num Lock must be on. Only the first 32 buttons of a wheel can be used.
 
 In the Recce mode they come before each corner. A corner you have just written isn't suggested again.
 
+## Backing up
+
+Missed something? Just reverse. Say a corner again and it replaces the note you wrote there before, so nothing is written twice. When you go on, notes stay in the order you say them: "brake" and then "three right" is one line, even when you already stand in the corner.
+
+## Moving the notebook
+
+Move the mouse while you drive and a pointer shows. Drag the notebook where you want it; it stays there the next time too. The pointer goes away by itself. To put it back, switch "Notebook on the left of the screen" in Settings on and off.
+
 ## Trip meter
 
 The box under the notebook counts metres, like the trip meter real crews use to measure the distance between corners. The big number starts again by itself at the end of each corner you wrote; the small one is the whole drive.
+
+Going backwards counts down, and below zero when you back up past the place it was zeroed. So you can also zero it, back up to the corner before, and read the distance.
 
 1. Write a corner and drive on.
 2. At the start of the next corner press **Num pad +** (or say "write the distance"). The metres go behind the corner before it, rounded to a distance the co-driver knows.

@@ -49,14 +49,28 @@ namespace AcrRecce
             if (p[0] == '#') { float w; Sign(g, p.Substring(1), x, y, h, red ? Red : Ink, draw, out w); return w + h * 0.16f; }
             using (var f = new Font(Hand, h * (small ? 0.5f : far ? 0.62f : 0.72f), FontStyle.Bold, GraphicsUnit.Pixel))
             {
-                float w = g.MeasureString(p, f, 9999, StringFormat.GenericTypographic).Width, top = y + h * (small ? 0.2f : far ? 0.08f : -0.02f);
+                float w = Letters(g, p, f, null, 0, 0), top = y + h * (small ? 0.2f : far ? 0.08f : -0.02f);
                 if (draw)
                 {
-                    using (var b = new SolidBrush(red ? Red : Ink)) g.DrawString(p, f, b, x, top, StringFormat.GenericTypographic);
+                    using (var b = new SolidBrush(red ? Red : Ink)) Letters(g, p, f, b, x, top);
                     if (far) using (var pen = Pen(Ink, h * 0.035f)) g.DrawLine(pen, x - h * 0.03f, y + h * 0.93f, x + w + h * 0.04f, y + h * 0.9f); // distances are underlined
                 }
                 return w + h * (far ? 0.3f : 0.2f);
             }
+        }
+        static readonly StringFormat Tight = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormat.GenericTypographic.FormatFlags | StringFormatFlags.MeasureTrailingSpaces };
+        static Random _shake = new Random(1);
+        static float Shake(float most) { return (float)(_shake.NextDouble() * 2 - 1) * most; }
+        /// <summary>Letter by letter, none quite straight: a pen in a moving car. ink null: only measures.</summary>
+        static float Letters(Graphics g, string s, Font f, Brush ink, float x, float y)
+        {
+            float all = 0; foreach (var c in s)
+            {
+                var t = c.ToString(); float w = g.MeasureString(t, f, 9999, Tight).Width;
+                if (ink != null && c != ' ') { var st = g.Save(); g.TranslateTransform(x + all + w / 2, y + f.Size * 0.9f + Shake(f.Size * 0.035f)); g.RotateTransform(Shake(3.2f)); float k = 1 + Shake(0.04f); g.ScaleTransform(k, k); g.DrawString(t, f, ink, -w / 2, -f.Size * 0.9f, Tight); g.Restore(st); }
+                all += w;
+            }
+            return all;
         }
         static Pen Pen(Color c, float w) { return new Pen(c, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }; }
 
@@ -97,29 +111,86 @@ namespace AcrRecce
         internal static void Call(Graphics g, IList<string> tokens, bool first, bool shorthand, float x, float y, float h, float most)
         {
             var p = shorthand ? Short(tokens, first) : new List<string> { "~" + Words.Show(tokens, new[] { first, first, first }) }; float w = p.Sum(q => Piece(g, q, 0, 0, h, false)), k = Math.Min(1, most / w); if (!shorthand) k = Math.Min(1.35f, most / w);
+            int seed = 17; foreach (var t in tokens) foreach (var c in t) seed = seed * 31 + c; _shake = new Random(seed + (int)y); // the same note always looks the same
             foreach (var q in p) x += Piece(g, q, x, y + h * (1 - k) / 2, h * k, true);
         }
 
         // ---------------------------------------------------------------- a page
-        /// <summary>One sheet: 400 wide, k pixels for each. head and note are printed small at the top.</summary>
-        public static Bitmap Page(string head, string note, IList<Row> rows, int lines, float foot, bool shorthand, float k)
+        /// <summary>Round the sheet: room for the wire on top, the pages below and the shadow.</summary>
+        public const int Side = 22, Top = 26, Below = 26;
+        static Bitmap _empty; static string _emptyFor = "";
+        static readonly TextureBrush Grain = MakeGrain();
+        static TextureBrush MakeGrain()
         {
-            float high = 54 + lines * 46 + foot; var b = new Bitmap((int)(400 * k), (int)(high * k), System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            var r = new Random(5); var b = new Bitmap(256, 256, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            for (int y = 0; y < 256; y++) for (int x = 0; x < 256; x++) { int v = r.Next(100); b.SetPixel(x, y, v < 50 ? Color.FromArgb(r.Next(13), 96, 76, 40) : Color.FromArgb(r.Next(22), 255, 253, 244)); }
+            using (var g = Graphics.FromImage(b)) { g.SmoothingMode = SmoothingMode.AntiAlias; for (int i = 0; i < 90; i++) { float x = r.Next(256), y = r.Next(256); double a = r.NextDouble() * 6.3; using (var p = new Pen(Color.FromArgb(10 + r.Next(16), 120, 98, 60), 0.7f)) g.DrawBezier(p, x, y, x + 5 * (float)Math.Cos(a), y + 5 * (float)Math.Sin(a), x + 9 * (float)Math.Cos(a + 0.6), y + 9 * (float)Math.Sin(a + 0.6), x + 14 * (float)Math.Cos(a + 0.9), y + 14 * (float)Math.Sin(a + 0.9)); } }
+            return new TextureBrush(b, WrapMode.TileFlipXY);
+        }
+        static GraphicsPath Leaf(float x, float y, float w, float h, float r)
+        {
+            var p = new GraphicsPath(); p.AddLine(x + 2, y, x + w - 2, y); p.AddArc(x + w - 2 * r, y + h - 2 * r, 2 * r, 2 * r, 0, 90); p.AddArc(x, y + h - 2 * r, 2 * r, 2 * r, 90, 90); p.CloseFigure(); return p;
+        }
+        /// <summary>The pad without writing: card, a few pages under the top one, wire, lines, dirt from the road.</summary>
+        static Bitmap Empty(int lines, float foot, float k)
+        {
+            var key = lines + "/" + foot + "/" + k; if (key == _emptyFor) return _empty; float high = 54 + lines * 46 + foot; var b = new Bitmap((int)((400 + 2 * Side) * k), (int)((high + Top + Below) * k), System.Drawing.Imaging.PixelFormat.Format32bppArgb); var rnd = new Random(11);
             using (var g = Graphics.FromImage(b))
             {
-                g.Clear(Sheet); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias; g.ScaleTransform(k, k);
-                using (var ring = new Pen(Color.FromArgb(92, 94, 100), 2.4f)) using (var hole = new SolidBrush(Color.FromArgb(70, 62, 50)))
-                    for (int i = 0; i < 16; i++) { float x = 13 + i * 24.9f; g.FillEllipse(hole, x - 4, 7, 8, 8); g.DrawArc(ring, x - 4, -7, 8, 19, 0, 180); }
-                using (var f = new Font(Hand, 17, FontStyle.Bold, GraphicsUnit.Pixel)) using (var ink = new SolidBrush(Ink)) using (var red = new SolidBrush(Red)) using (var sf = new StringFormat { Alignment = StringAlignment.Far })
-                { g.DrawString(head, f, ink, 14, 19); g.DrawString(note, f, red, 390, 19, sf); }
-                using (var line = new Pen(Rule, 1.2f)) for (int i = 0; i <= lines; i++) g.DrawLine(line, 0, 51 + i * 46, 400, 51 + i * 46);
-                using (var m = new Pen(Margin, 1.4f)) g.DrawLine(m, 62, 51, 62, 51 + lines * 46);
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.ScaleTransform(k, k); g.TranslateTransform(Side, Top);
+                for (int i = 9; i > 0; i--) using (var p = Leaf(2 - i, 6 - i, 402 + 2 * i, high + 4 + 2 * i, 9 + i)) using (var s = new SolidBrush(Color.FromArgb(9, 0, 0, 0))) g.FillPath(s, p);
+                using (var p = Leaf(-3, -2, 407, high + 9, 8)) using (var s = new LinearGradientBrush(new RectangleF(-4, -3, 410, high + 12), Color.FromArgb(112, 88, 60), Color.FromArgb(78, 60, 42), 70f)) g.FillPath(s, p); // the card behind
+                for (int i = 4; i > 0; i--) using (var p = Leaf(i * 0.5f, 0, 400 + i * 0.5f, high + i * 1.3f, 6)) using (var s = new SolidBrush(Color.FromArgb(226 - i * 6, 217 - i * 6, 192 - i * 6))) using (var e = new Pen(Color.FromArgb(70, 84, 68, 40), 0.6f)) { g.FillPath(s, p); g.DrawPath(e, p); }
+                using (var p = Leaf(0, 0, 400, high, 6))
+                {
+                    using (var s = new LinearGradientBrush(new RectangleF(-1, -1, 402, high + 2), Color.FromArgb(247, 241, 222), Color.FromArgb(233, 224, 198), 62f)) g.FillPath(s, p); var keep = g.Save(); g.SetClip(p, CombineMode.Intersect);
+                    using (var line = new Pen(Color.FromArgb(150, Rule), 1.1f)) for (int i = 0; i <= lines; i++) g.DrawLine(line, 0, 51 + i * 46, 400, 51 + i * 46 + 0.5f);
+                    if (foot > 40) using (var line = new Pen(Color.FromArgb(110, Rule), 1.1f)) g.DrawLine(line, 0, 51 + (lines + 1) * 46, 400, 51 + (lines + 1) * 46);
+                    using (var m = new Pen(Color.FromArgb(170, Margin), 1.3f)) g.DrawLine(m, 62, 51, 62, high);
+                    // a cup stood here once, a thumb held it there, and it was folded in a door pocket
+                    using (var c = new Pen(Color.FromArgb(20, 116, 76, 30), 5)) using (var c2 = new Pen(Color.FromArgb(26, 100, 62, 22), 1.4f)) { g.DrawArc(c, 286, high - 150, 124, 120, 20, 250); g.DrawArc(c2, 283, high - 153, 130, 126, 10, 280); }
+                    for (int i = 0; i < 3; i++) { float x = 330 + i * 16, y = high - 40 - i * 13; for (int q = 0; q < 5; q++) using (var s = new SolidBrush(Color.FromArgb(5, 70, 54, 34))) g.FillEllipse(s, x + q * 2, y + q * 2, 44 - q * 5, 34 - q * 5); }
+                    for (int i = 0; i < 46; i++) { float x = (float)(rnd.NextDouble() * 400), y = (float)(rnd.NextDouble() * high), d = 0.6f + (float)rnd.NextDouble() * 1.7f; using (var s = new SolidBrush(Color.FromArgb(24 + rnd.Next(50), 92, 70, 42))) g.FillEllipse(s, x, y, d, d * 0.8f); }
+                    using (var c = new Pen(Color.FromArgb(34, 90, 74, 44), 1.2f)) using (var c2 = new Pen(Color.FromArgb(90, 255, 252, 240), 1.2f)) { g.DrawCurve(c, new[] { new PointF(0, high * 0.62f), new PointF(150, high * 0.615f), new PointF(400, high * 0.63f) }); g.DrawCurve(c2, new[] { new PointF(0, high * 0.62f + 1.3f), new PointF(150, high * 0.615f + 1.3f), new PointF(400, high * 0.63f + 1.3f) }); }
+                    using (var s = new LinearGradientBrush(new RectangleF(0, 0, 400, 30), Color.FromArgb(58, 60, 46, 24), Color.FromArgb(0, 60, 46, 24), 90f)) g.FillRectangle(s, 0, 0.5f, 400, 29); // it bends into the wire
+                    using (var s = new LinearGradientBrush(new RectangleF(359, 0, 42, high), Color.FromArgb(0, 70, 54, 30), Color.FromArgb(40, 70, 54, 30), 0f)) g.FillRectangle(s, 360, 0, 40, high);
+                    g.FillRectangle(Grain, 0, 0, 400, high); g.Restore(keep);
+                    // the corner everybody turns the page with
+                    var turned = new[] { new PointF(400.6f, high - 30), new PointF(372, high + 0.6f), new PointF(381, high - 22) }; using (var under = new SolidBrush(Color.FromArgb(214, 204, 178))) g.FillPolygon(under, new[] { turned[0], new PointF(401, high + 1), turned[1] });
+                    using (var fold = new LinearGradientBrush(new RectangleF(368, high - 34, 36, 38), Color.FromArgb(252, 247, 232), Color.FromArgb(206, 194, 164), 45f)) using (var fp = new GraphicsPath()) { fp.AddCurve(new[] { turned[0], new PointF(389, high - 27), turned[2] }, 0.4f); fp.AddCurve(new[] { turned[2], new PointF(375, high - 11), turned[1] }, 0.4f); fp.CloseFigure(); g.FillPath(fold, fp); using (var e = new Pen(Color.FromArgb(60, 70, 54, 30), 0.8f)) g.DrawPath(e, fp); }
+                }
+                if (foot > 40) // a strip of tape with the printed line on it
+                {
+                    float y0 = 54 + lines * 46 + 5, y1 = y0 + 60; var tape = new List<PointF>(); for (int i = 0; i <= 12; i++) tape.Add(new PointF(8 + (i % 2) * 2.2f, y0 + (y1 - y0) * i / 12)); for (int i = 12; i >= 0; i--) tape.Add(new PointF(366 - (i % 2) * 2.2f, y0 + (y1 - y0) * i / 12 + 1));
+                    using (var s = new SolidBrush(Color.FromArgb(26, 0, 0, 0))) { g.TranslateTransform(1.2f, 1.6f); g.FillPolygon(s, tape.ToArray()); g.TranslateTransform(-1.2f, -1.6f); } using (var s = new LinearGradientBrush(new RectangleF(0, y0 - 1, 400, 64), Color.FromArgb(226, 250, 246, 232), Color.FromArgb(226, 236, 229, 208), 90f)) g.FillPolygon(s, tape.ToArray());
+                }
+                for (int i = 0; i < 17; i++) // the wire: two turns through each pair of holes
+                {
+                    float x = 14 + i * 23.2f; using (var hole = new SolidBrush(Color.FromArgb(52, 42, 30))) g.FillRectangle(hole, x - 4.6f, 7, 9.4f, 8.4f);
+                    foreach (float q in new[] { x - 2.6f, x + 2.4f })
+                    {
+                        using (var s = new Pen(Color.FromArgb(60, 0, 0, 0), 2.6f)) g.DrawBezier(s, q + 2, 13, q + 3.6f, -8, q + 1.6f, -14, q, -14);
+                        using (var s = Pen(Color.FromArgb(48, 50, 56), 2.8f)) g.DrawBezier(s, q, 12, q + 2.6f, -4, q + 1.4f, -16, q - 1.4f, -17); using (var s = Pen(Color.FromArgb(168, 172, 180), 1.5f)) g.DrawBezier(s, q - 0.2f, 11, q + 2.2f, -4, q + 1, -15, q - 1.4f, -16.4f); using (var s = Pen(Color.FromArgb(240, 243, 248), 0.7f)) g.DrawBezier(s, q + 0.5f, 3, q + 1.7f, -4, q + 1.2f, -9, q + 0.5f, -13);
+                    }
+                }
+            }
+            if (_empty != null) _empty.Dispose(); _emptyFor = key; return _empty = b;
+        }
+
+        /// <summary>One sheet: 400 wide and what lies round it, k pixels for each. head and note are written small at the top.</summary>
+        public static Bitmap Page(string head, string note, IList<Row> rows, int lines, float foot, bool shorthand, float k)
+        {
+            var b = (Bitmap)Empty(lines, foot, k).Clone();
+            using (var g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias; g.ScaleTransform(k, k); g.TranslateTransform(Side, Top); _shake = new Random(3);
+                using (var f = new Font(Hand, 17, FontStyle.Bold, GraphicsUnit.Pixel)) using (var ink = new SolidBrush(Ink)) using (var red = new SolidBrush(Red)) { Letters(g, head, f, ink, 14, 21); float w = Letters(g, note, f, null, 0, 0); Letters(g, note, f, red, 386 - w, 21); }
                 for (int i = 0; i < rows.Count && i < lines; i++)
                 {
-                    var r = rows[i]; float y = 52 + i * 46;
-                    if (r.Struck) using (var mark = new SolidBrush(Color.FromArgb(120, 255, 214, 64))) g.FillRectangle(mark, 64, y + 4, 330, 39);
-                    using (var f = new Font(Hand, r.Number > 0 ? 25 : 13.5f, FontStyle.Bold, GraphicsUnit.Pixel)) using (var c = new SolidBrush(r.Number > 0 ? Red : Pencil)) g.DrawString(r.Number > 0 ? r.Number.ToString() : r.Km, f, c, r.Number > 0 ? 20 : 11, y + (r.Number > 0 ? 0 : 11));
-                    Call(g, r.Tokens, r.First, shorthand, 74, y + 2, 42, 314);
+                    var r = rows[i]; float y = 52 + i * 46; int seed = 7; foreach (var c in r.Km + string.Join("", r.Tokens)) seed = seed * 31 + c; var own = new Random(seed); float tilt = (float)(own.NextDouble() * 1.5 - 1), up = (float)(own.NextDouble() * 3 - 1.5), along = (float)(own.NextDouble() * 6 - 1);
+                    if (r.Struck) using (var mark = new SolidBrush(Color.FromArgb(120, 255, 214, 64))) g.FillPolygon(mark, new[] { new PointF(66, y + 5), new PointF(392, y + 3), new PointF(394, y + 40), new PointF(65, y + 43) });
+                    _shake = new Random(seed); using (var f = new Font(Hand, r.Number > 0 ? 25 : 13.5f, FontStyle.Bold, GraphicsUnit.Pixel)) using (var c = new SolidBrush(r.Number > 0 ? Red : Pencil)) Letters(g, r.Number > 0 ? r.Number.ToString() : r.Km, f, c, r.Number > 0 ? 22 : 13, y + (r.Number > 0 ? 3 : 14));
+                    var st = g.Save(); g.TranslateTransform(74 + along, y + 23); g.RotateTransform(tilt); Call(g, r.Tokens, r.First, shorthand, 0, -21 + up, 42, 306); g.Restore(st);
                     if (r.Struck) using (var p = Pen(Red, 3.2f)) g.DrawCurve(p, new[] { new PointF(70, y + 28), new PointF(160, y + 21), new PointF(270, y + 26), new PointF(384, y + 18) });
                 }
             }
